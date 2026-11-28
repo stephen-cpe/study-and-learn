@@ -79,10 +79,6 @@ htmlcov/
 # Documentation build
 docs/_build/
 
-# Task board build artifacts (if any)
-task-board-v1/node_modules/
-task-board-v1/dist/
-
 # Local status / debug
 docs/STATUS.md.local
 *.log
@@ -90,6 +86,3 @@ docs/STATUS.md.local
 # Others
 *.bak
 *.exe
-
-# Temporary mascot art import; remove this line and the folder after the mascot work
-study-and-learn-new-mascot-test/
