@@ -10,10 +10,20 @@
     var form = document.getElementById('unified-form');
     var selectedFiles = [];
     var MAX_FILES = 5;
-    // Files chosen but not submitted for 30 s play the waiting loop
-    // until the next input (docs/MASCOTS.md section 7).
+    // Files chosen but not submitted for 30 s play the waiting loop.
+    // Any activity restarts the countdown, and the next input ends the
+    // loop in mascot.js (docs/MASCOTS.md section 7).
     var FILES_WAITING_MS = 30000;
     var waitingTimer = null;
+    var submitted = false;
+
+    function armWaiting() {
+      clearTimeout(waitingTimer);
+      if (submitted || selectedFiles.length === 0) return;
+      waitingTimer = setTimeout(function () {
+        window._mascotEvent('files_waiting');
+      }, FILES_WAITING_MS);
+    }
 
     function renderFileList() {
       fileList.innerHTML = '';
@@ -40,8 +50,17 @@
             fileInput.title = '';
           }
           renderFileList();
+          armWaiting();
         });
       });
+    }
+
+    // Activity restarts the waiting countdown; no files (or a submit)
+    // leaves no timer armed.
+    var activityEvents = ['mousemove', 'keydown', 'pointerdown', 'scroll',
+                          'touchstart'];
+    for (var ai = 0; ai < activityEvents.length; ai++) {
+      document.addEventListener(activityEvents[ai], armWaiting);
     }
 
     fileInput.addEventListener('change', function (e) {
@@ -62,10 +81,7 @@
       fileInput.value = '';
       if (newFiles.length > 0) {
         window._mascotEvent('files_selected');
-        clearTimeout(waitingTimer);
-        waitingTimer = setTimeout(function () {
-          window._mascotEvent('files_waiting');
-        }, FILES_WAITING_MS);
+        armWaiting();
       }
     });
 
@@ -80,6 +96,7 @@
         fileInput.focus();
         return;
       }
+      submitted = true;
       clearTimeout(waitingTimer);
       // Acknowledge first; the stage loops take over from the poll
       // (docs/MASCOTS.md section 7).

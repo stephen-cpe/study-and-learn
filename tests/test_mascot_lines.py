@@ -15,7 +15,7 @@ from src.models import User
 from src.services import mascot_lines as ml
 from src.services import progress_tracker
 from src.services.mascot_lines import generate_line
-from src.services.mascot_voices import POOLS, STAGE_KEYS
+from src.services.mascot_voices import POOLS, RARE_LINES, STAGE_KEYS
 from src.services.tts_worker import TTS_STAGES
 
 
@@ -75,6 +75,12 @@ def _login(client, username='tester', password='testpass1'):
         data={'username': username, 'password': password},
         follow_redirects=False,
     )
+
+
+def _trace_click_lines():
+    """Trace's click pool plus the 1-in-20 Clippy callback."""
+    return (POOLS['trace']['click']
+            + [RARE_LINES[('trace', 'click')][0]])
 
 
 # ── JSON-mode fix ──────────────────────────────────────────────────────────
@@ -158,7 +164,9 @@ class TestScriptedMascots:
             assert resp.status_code == 200
             data = resp.get_json()
             assert data['mascot'] == mascot
-            assert data['text'] in POOLS[mascot]['click']
+            expected = (_trace_click_lines() if mascot == 'trace'
+                        else POOLS[mascot]['click'])
+            assert data['text'] in expected
 
 
 # ── Cache isolation ────────────────────────────────────────────────────────
@@ -200,7 +208,7 @@ class TestCacheIsolation:
         second = generate_line(uid, 'Bobby', 'job_complete', mascot_id='pip')
         assert second != first
         trace_line = generate_line(uid, 'Bobby', 'click', mascot_id='trace')
-        assert trace_line in POOLS['trace']['click']
+        assert trace_line in _trace_click_lines()
 
 
 # ── /mascot/line route ─────────────────────────────────────────────────────

@@ -177,6 +177,12 @@
         return r.json();
       })
       .then(function (data) {
+        // Another tab may have switched mascots since this page was
+        // rendered. The server speaks for the learner's current mascot;
+        // this page must keep its own voice rather than mixing them.
+        if (data && data.mascot && data.mascot !== cfg.id) {
+          return localLine(cfg.voices, event);
+        }
         return (data && data.text) || '';
       })
       .catch(function () {
@@ -287,7 +293,9 @@
         return;
       }
       frames = anim.frames;
-      looping = !!anim.loop;
+      // Callers may force a single pass over an animation whose pack
+      // marks it as looping (a reaction using an idle loop).
+      looping = opts.loop === undefined ? !!anim.loop : !!opts.loop;
       currentName = name;
       idx = 0;
       ensureLoaded(name, function (ok) {
@@ -350,6 +358,7 @@
       workLoop: null,
       talking: false,
       pending: null,       // at most one held event (section 6)
+      follow: null,        // the chained second half of a follow row
       errorHolding: false,
       sleep: 'awake',      // 'awake' | 'sleepy' | 'powered-down'
       sleepAccum: 0
@@ -375,10 +384,20 @@
       state.prio = opts.prio;
       player.play(anim, {
         holdLast: opts.holdLast,
+        // The engine decides whether this play loops. One-shot
+        // reactions include looping idle animations (Pip's tail sway),
+        // so the manifest's loop flag alone would strand the engine in
+        // a one-shot that never finishes.
+        loop: opts.loop === true,
         onDone: opts.holdLast ? null : function () {
           if (state.currentAnim !== anim) return;
           state.kind = 'done';
           if (opts.onDone) opts.onDone();
+          // A follow row's second animation is chained here, ahead of
+          // any held event or the return to the base loop.
+          if (opts.follow) {
+            state.follow = { anim: opts.follow, prio: opts.prio };
+          }
           firePendingOrBase();
         }
       });
@@ -387,26 +406,33 @@
     // Queue one waiting event, or drop it. Only app events are worth
     // holding: a transient reaction (click, hover, glance) is stale by
     // the time the slot frees up, so those are dropped instead.
-    function holdPending(anim, prio, onDone) {
+    function holdPending(anim, prio, onDone, follow) {
       if (prio > PRIO_EVENT) return;
       if (!state.pending) {
-        state.pending = { anim: anim, prio: prio, onDone: onDone };
+        state.pending = { anim: anim, prio: prio, onDone: onDone,
+                          follow: follow };
       }
     }
 
     function firePendingOrBase() {
+      if (state.follow) {
+        var f = state.follow;
+        state.follow = null;
+        requestOneShot(f.anim, f.prio);
+        return;
+      }
       if (state.pending) {
         var p = state.pending;
         state.pending = null;
-        requestOneShot(p.anim, p.prio, p.onDone);
+        requestOneShot(p.anim, p.prio, p.onDone, p.follow);
       } else {
         returnToBase();
       }
     }
 
-    function requestOneShot(anim, prio, onDone) {
+    function requestOneShot(anim, prio, onDone, follow) {
       if (state.errorHolding && prio > PRIO_ERROR) {
-        holdPending(anim, prio, onDone);
+        holdPending(anim, prio, onDone, follow);
         return;
       }
       if (state.sleep === 'powered-down') {
@@ -414,12 +440,16 @@
         // message always gets through); that quietly ends the sleep.
         if (prio > PRIO_EVENT) return;
         state.sleep = 'awake';
+        // An app event is a fresh start, not a moment's pause: without
+        // this the next tick would re-sleep the mascot at once.
+        state.sleepAccum = 0;
       }
       if (state.kind === 'oneshot' && state.prio <= prio) {
-        holdPending(anim, prio, onDone);
+        holdPending(anim, prio, onDone, follow);
         return;
       }
-      playNow(anim, { loop: false, prio: prio, onDone: onDone });
+      playNow(anim, { loop: false, prio: prio, onDone: onDone,
+                      follow: follow });
     }
 
     function requestLoop(anim, prio) {
@@ -427,8 +457,13 @@
       if (state.sleep === 'powered-down') {
         if (prio > PRIO_EVENT) return;
         state.sleep = 'awake';
+        state.sleepAccum = 0;
       }
-      if (state.kind === 'oneshot' && state.prio < prio) return;
+      // A loop may replace an equal-priority loop (a new stage takes
+      // over the old one), but never cut off a running one-shot of the
+      // same or higher priority: the one-shot's completion returns to
+      // the loop it set through state.workLoop.
+      if (state.kind === 'oneshot' && state.prio <= prio) return;
       if (state.currentAnim === anim && state.kind === 'loop') return;
       playNow(anim, { loop: true, prio: prio });
     }
@@ -487,7 +522,11 @@
 
     function stopTalking() {
       state.talking = false;
-      returnToBase();
+      // Only the talk loop itself needs replacing. If another animation
+      // is on screen, leave it alone; it owns the moment now.
+      if (state.kind === 'loop' && state.currentAnim === beh.talk_anim) {
+        returnToBase();
+      }
     }
 
     // ── Idle life (docs/MASCOTS.md section 6) ────────────────────────
@@ -572,14 +611,24 @@
       if (Date.now() - _wakeAt < 700) return;
       if (state.errorHolding) return;
       if (state.sleep !== 'awake') return;
-      if (state.kind === 'oneshot' && state.prio === PRIO_CLICK) return;
+      // A click is lower priority than app events: never cut off their
+      // one-shot. Hover and idle reactions are lower still, so a click
+      // may interrupt those.
+      if (state.kind === 'oneshot' && state.prio <= PRIO_CLICK) return;
+      // Click-talk is suppressed during a long job, but clicks still get
+      // a reaction (docs/MASCOTS.md section 5). Check this before the
+      // draw so a suppressed talk slot is not silently consumed.
+      if (window._progressActive) {
+        var reactions = beh.click_reactions;
+        requestOneShot(reactions[Math.floor(Math.random() * reactions.length)],
+                       PRIO_CLICK);
+        return;
+      }
       var draw = drawClickBag();
-      if (draw === 'line' && !window._progressActive) {
+      if (draw === 'line') {
         sayLine('click');
         return;
       }
-      // Click-talk is suppressed during a long job, but clicks still get
-      // a reaction (docs/MASCOTS.md section 5).
       var pool = beh.click_reactions;
       requestOneShot(pool[Math.floor(Math.random() * pool.length)],
                      PRIO_CLICK);
@@ -868,8 +917,14 @@
       // whole moment: click-talk, chatter and the greeting/wake-up
       // lines (docs/MASCOTS.md sections 2 and 9). An event's own
       // animation plays together with its line and must not be
-      // replaced, so keepAnim skips the talk hook.
-      if (!opts.keepAnim) _engine.startTalking();
+      // replaced, so keepAnim skips the talk hook — and ends any talk
+      // loop left over from an earlier line, which would otherwise
+      // resume once this line has gone.
+      if (opts.keepAnim) {
+        _engine.stopTalking();
+      } else {
+        _engine.startTalking();
+      }
       _engine.noteLineShown();
 
       function hideAfterLine() {
@@ -976,10 +1031,11 @@
       }
 
       if (row.follow) {
-        // The follow-up lands in the pending slot: warning then
-        // encourage, notice then the glance at the bell.
-        _engine.requestOneShot(anim, PRIO_EVENT, sayLine);
-        _engine.requestOneShot(row.follow, PRIO_EVENT);
+        // Chain the follow-up behind the first animation (warning then
+        // encourage, notice then the glance at the bell). Requesting
+        // both at once would drop the second whenever the one-slot
+        // pending queue is already occupied.
+        _engine.requestOneShot(anim, PRIO_EVENT, sayLine, row.follow);
         return true;
       }
       sayLine();
@@ -1059,6 +1115,9 @@
     // text (Raster); opts.functional flavours app messages.
     window._bubbleTypewrite = function (text, opts) {
       opts = opts || {};
+      // Progress text is not mascot speech: stop any talk loop so the
+      // mascot cannot keep "speaking" after the bubble is reused.
+      _engine.stopTalking();
       var voices = cfg.voices || {};
       if (opts.functional) {
         text = functionalText(text, opts.error, voices);
@@ -1083,11 +1142,17 @@
     el.addEventListener('mouseleave', _engine.onHoverEnd);
     document.addEventListener('mousemove', _engine.onPointerMove);
     // Input that resets the sleep timers (docs/MASCOTS.md section 6):
-    // mouse movement, key press, pointer down, scroll or touch.
+    // mouse movement, key press, pointer down, scroll or touch. The
+    // files-waiting loop ends on the next input; the upload page
+    // re-arms its timer for files still selected (section 7).
     var inputEvents = ['mousemove', 'keydown', 'pointerdown', 'scroll',
                        'touchstart'];
+    function onDocumentInput() {
+      _engine.onInput();
+      if (_workLoopKey === 'files_waiting') clearWorkLoop('files_waiting');
+    }
     for (var i = 0; i < inputEvents.length; i++) {
-      document.addEventListener(inputEvents[i], _engine.onInput);
+      document.addEventListener(inputEvents[i], onDocumentInput);
     }
 
     // Typing in a text field plays the listening loop until 3 s after

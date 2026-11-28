@@ -22,6 +22,12 @@ def _read(path):
     return path.read_text(encoding='utf-8')
 
 
+def _between(js, start_marker, end_marker):
+    """The source from *start_marker* up to *end_marker* (exclusive)."""
+    start = js.index(start_marker)
+    return js[start:js.index(end_marker, start)]
+
+
 def test_per_frame_durations_drive_the_player():
     """Every frame must hold its own manifest duration. The retired CSS
     keyframe player dropped each animation's final frame and held the
@@ -236,3 +242,205 @@ def test_lesson_deck_mascot_is_a_quiet_no_op():
     js = _read(MASCOT_JS)
     assert "getElementById('mascot')" in js
     assert "getElementById('mascot-config')" in js
+
+
+# ── Task 6 coverage gaps ─────────────────────────────────────────────
+
+def test_click_shuffle_bag_holds_exactly_one_talk_per_group():
+    """docs/MASCOTS.md section 5: every group of N clicks contains one
+    talk at a random position (4 for Raster, 6 for Pip/Trace). The bag
+    is built once per group, so the ratio can never drift."""
+    body = _between(_read(MASCOT_JS), 'function drawClickBag()',
+                    'function onMascotClick()')
+    assert 'var n = beh.click_talk_every;' in body, (
+        'the bag size must come from the registry, not a literal'
+    )
+    assert 'for (var i = 0; i < n; i++)' in body
+    assert "_clickBag.push(i === talkSlot ? 'line' : 'reaction');" in body, (
+        'each group must hold exactly one talk and N-1 reactions'
+    )
+    assert 'return _clickBag.pop();' in body
+    assert body.count("'line'") == 1, (
+        'exactly one slot per group may be the talking one'
+    )
+
+
+def test_sleep_timers_pause_while_a_long_job_runs():
+    """docs/MASCOTS.md section 6: the sleep timers pause during a long
+    job because the mascot is working, not being ignored."""
+    body = _between(_read(MASCOT_JS), 'function sleepTick()',
+                    '// ── Chatter')
+    assert ('if (!window._progressActive) state.sleepAccum += '
+            'now - _sleepLastTick;') in body, (
+        'sleepTick must not accumulate time while _progressActive is true'
+    )
+
+
+def test_greeting_plays_once_per_session_then_glances():
+    """docs/MASCOTS.md section 6: hello plays once; later pages start
+    with a silent glance instead."""
+    body = _between(_read(MASCOT_JS), 'function greet()', 'function start()')
+    assert '_storageGet(GREETED_KEY)' in body
+    set_flag = body.index("_storageSet(GREETED_KEY, '1');")
+    hello = body.index('requestOneShot(HELLO')
+    assert set_flag < hello, (
+        'the session flag must be set before hello plays, so a reload '
+        'or navigation cannot greet twice'
+    )
+    assert 'page_glance_anims' in body, (
+        'later pages in the session must take the silent glance branch'
+    )
+
+
+# ── Task 6 bug regressions ───────────────────────────────────────────
+
+def test_a_non_talk_line_ends_the_previous_talk_loop():
+    """Bug: a click/greeting talk loop survived an event line and resumed
+    after the event's bubble hid, leaving the mascot speaking silently.
+    A keepAnim line now stops the talk loop; a talk line starts it."""
+    body = _between(_read(MASCOT_JS), 'function talkLine(',
+                    'var player = createSpritePlayer')
+    keep = body.index('if (opts.keepAnim)')
+    stop = body.index('_engine.stopTalking();', keep)
+    start = body.index('_engine.startTalking();', keep)
+    assert keep < stop < start, (
+        'keepAnim lines must stop the old talk loop, and talk lines must '
+        'start a new one'
+    )
+    assert 'if (!opts.keepAnim) _engine.startTalking();' not in body
+
+
+def test_stop_talking_leaves_other_animations_alone():
+    """Bug: stopTalking always returned to base, so a bubble hiding could
+    cut off an unrelated one-shot. It now switches loops only when the
+    talk loop itself is still current."""
+    body = _between(_read(MASCOT_JS), 'function stopTalking()',
+                    '// ── Idle life')
+    assert ('state.kind === \'loop\''
+            ' && state.currentAnim === beh.talk_anim') in body
+    assert 'returnToBase();' in body
+
+
+def test_clicks_do_not_interrupt_app_event_one_shots():
+    """Bug: a click line could replace an event's one-shot midway. Clicks
+    are lower priority than app events (docs/MASCOTS.md section 6)."""
+    body = _between(_read(MASCOT_JS), 'function onMascotClick()',
+                    'function onKeyDown(')
+    guard = ("if (state.kind === 'oneshot'"
+             " && state.prio <= PRIO_CLICK) return;")
+    assert guard in body, (
+        'a click during a click-or-higher one-shot must be ignored'
+    )
+    assert body.index(guard) < body.index('drawClickBag()'), (
+        'the ignored click must not advance the shuffle bag'
+    )
+
+
+def test_loops_do_not_cut_equal_priority_one_shots():
+    """Bug: setWorkLoop/talk could replace a running event one-shot at
+    equal priority. A loop may replace a loop, never a one-shot of the
+    same or higher priority; the work loop resumes afterwards."""
+    body = _between(_read(MASCOT_JS), 'function requestLoop(',
+                    '// After a one-shot')
+    assert 'state.kind === \'oneshot\' && state.prio <= prio' in body
+
+
+def test_follow_up_animation_is_chained_after_the_first():
+    """Bug: relevance_weak lost `encourage` and bell_ready lost its
+    glance because both animations were requested at once and only one
+    pending slot exists. The follow-up now rides the first onDone."""
+    row = _between(_read(MASCOT_JS), 'function playRow(',
+                   'function playEvent(')
+    assert '_engine.requestOneShot(anim, PRIO_EVENT, sayLine, row.follow);' \
+        in row, 'the follow-up must be passed as the first request\'s follow'
+    assert '_engine.requestOneShot(row.follow' not in row, (
+        'the follow-up must not be requested immediately after the first'
+    )
+
+
+def test_follow_up_runs_before_any_held_event():
+    """The chained follow-up is the next thing played; a pending event
+    waits until both halves of the follow row have finished."""
+    body = _between(_read(MASCOT_JS), 'function firePendingOrBase()',
+                    'function requestOneShot(')
+    assert body.index('state.follow') < body.index('state.pending'), (
+        'state.follow must be drained before the pending event slot'
+    )
+
+
+def test_one_shot_reactions_cannot_loop_forever():
+    """Bug: the player always followed the manifest's loop flag, so a
+    one-shot using a looping animation (Pip's idle-tail-sway in click,
+    hover, idle and bell reactions) never finished and blocked the
+    engine. The engine's play kind is now authoritative."""
+    js = _read(MASCOT_JS)
+    play = _between(js, 'function play(name, opts)', 'function stop()')
+    assert 'opts.loop === undefined ? !!anim.loop : !!opts.loop' in play, (
+        'the player must accept a one-pass override for a looping sheet'
+    )
+    now = _between(js, 'function playNow(', 'function holdPending(')
+    assert 'loop: opts.loop === true' in now, (
+        'playNow must tell the player whether this play loops'
+    )
+
+
+def test_click_bag_is_not_drawn_while_a_long_job_runs():
+    """Bug: a suppressed click-talk slot was consumed during a job, so a
+    group could contain no talk. Progress is checked before the draw;
+    clicks still get a reaction (docs/MASCOTS.md section 5)."""
+    body = _between(_read(MASCOT_JS), 'function onMascotClick()',
+                    'function onKeyDown(')
+    assert body.index('if (window._progressActive)') \
+        < body.index('drawClickBag()'), (
+        'the progress guard must run before the shuffle bag is drawn'
+    )
+    assert 'requestOneShot(reactions[' in body, (
+        'clicks during a job must still get a reaction'
+    )
+
+
+def test_app_events_reset_the_sleep_clock_when_they_wake_the_mascot():
+    """Bug: an app event woke a powered-down mascot but left the old
+    sleep debt, so the next tick put it straight back to sleep."""
+    for start, end in (
+        ('function requestOneShot(', 'function requestLoop('),
+        ('function requestLoop(', '// After a one-shot'),
+    ):
+        body = _between(_read(MASCOT_JS), start, end)
+        assert body.count('state.sleepAccum = 0;') == 1, (
+            f'{start}: waking on an app event must reset the sleep clock'
+        )
+
+
+def test_cross_tab_mascot_switch_does_not_leak_the_new_voice():
+    """Bug: after switching mascot in Settings, an already-open tab got
+    the new mascot's line from /mascot/line and showed it in the old
+    bubble. The response's mascot id is now checked against the page."""
+    body = _between(_read(MASCOT_JS), 'function _resolveLine(',
+                    '// ── Sprite player')
+    assert 'data.mascot !== cfg.id' in body, (
+        'a line for another mascot must not be shown on this page'
+    )
+    assert 'localLine(cfg.voices, event)' in body, (
+        'the page falls back to its own scripted pool'
+    )
+
+
+def test_progress_text_ends_a_running_talk_loop():
+    """Bug: progress.js reuses the bubble without clearing the talk
+    loop, so the mascot could keep speaking after the bubble became a
+    progress display. Progress text now stops the talk loop."""
+    body = _between(_read(MASCOT_JS),
+                    'window._bubbleTypewrite = function',
+                    'window._BUBBLE_TYPEWRITER_CHAR_DELAY_MS')
+    assert '_engine.stopTalking();' in body
+
+
+def test_files_waiting_loop_ends_on_the_next_input():
+    """docs/MASCOTS.md section 7: the waiting loop lasts until the next
+    input. The document input handler clears it (the upload page re-arms
+    its timer for files that are still selected)."""
+    body = _between(_read(MASCOT_JS), 'function onDocumentInput()',
+                    '    // Typing in a text field')
+    assert "_workLoopKey === 'files_waiting'" in body
+    assert "clearWorkLoop('files_waiting')" in body

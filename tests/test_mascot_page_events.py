@@ -361,6 +361,26 @@ class TestStaticJsContracts:
             'the power-down line must ride with the held pose'
         )
 
+    def test_waiting_timer_only_arms_for_unsubmitted_files(self):
+        """docs/MASCOTS.md section 7: files selected but not submitted
+        play the waiting loop. Activity re-arms the countdown; the loop
+        itself ends on input (mascot.js), and an empty list or a submit
+        leaves no timer behind."""
+        js = _read(UPLOAD_JS)
+        assert 'function armWaiting()' in js
+        body = js[js.index('function armWaiting()'):
+                  js.index('fileInput.addEventListener')]
+        assert 'clearTimeout(waitingTimer);' in body
+        assert 'submitted || selectedFiles.length === 0' in body
+        assert "window._mascotEvent('files_waiting')" in body
+        assert js.count('armWaiting();') >= 2, (
+            'the timer must re-arm after choosing and after removing files'
+        )
+        assert 'submitted = true;' in js
+        for event in ("'mousemove'", "'keydown'", "'pointerdown'",
+                      "'scroll'", "'touchstart'"):
+            assert event in js, f'activity event {event} must re-arm the timer'
+
     def test_pages_only_name_event_keys(self):
         """Call sites must never hard-code animation names: every
         mascot call in the page scripts goes through the map."""
