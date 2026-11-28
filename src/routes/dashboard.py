@@ -19,6 +19,7 @@ from src.models import (
     StudyPath,
 )
 from src.routes import bp
+from src.routes._helpers import cue_mascot
 
 
 @bp.route('/dashboard')
@@ -117,6 +118,7 @@ def complete_study_path(path_id):
     except Exception as e:
         logger.warning("TTS cleanup failed for path %s: %s", path_id, str(e))
     flash(f'"{path.title}" marked as complete!', 'success')
+    cue_mascot('path_completed')
     return redirect(url_for('main.dashboard'))
 
 

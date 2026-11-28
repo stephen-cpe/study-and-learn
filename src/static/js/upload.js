@@ -10,6 +10,10 @@
     var form = document.getElementById('unified-form');
     var selectedFiles = [];
     var MAX_FILES = 5;
+    // Files chosen but not submitted for 30 s play the waiting loop
+    // until the next input (docs/MASCOTS.md section 7).
+    var FILES_WAITING_MS = 30000;
+    var waitingTimer = null;
 
     function renderFileList() {
       fileList.innerHTML = '';
@@ -56,6 +60,13 @@
       }
       renderFileList();
       fileInput.value = '';
+      if (newFiles.length > 0) {
+        window._mascotEvent('files_selected');
+        clearTimeout(waitingTimer);
+        waitingTimer = setTimeout(function () {
+          window._mascotEvent('files_waiting');
+        }, FILES_WAITING_MS);
+      }
     });
 
     form.addEventListener('submit', function (e) {
@@ -69,6 +80,10 @@
         fileInput.focus();
         return;
       }
+      clearTimeout(waitingTimer);
+      // Acknowledge first; the stage loops take over from the poll
+      // (docs/MASCOTS.md section 7).
+      window._mascotEvent('upload_submitted');
       var submitBtn = form.querySelector('button[type="submit"]');
       submitBtn.disabled = true;
       submitBtn.textContent = 'Processing...';
@@ -102,7 +117,7 @@
                 } else if (data.error) {
                   window.clearBackgroundTask();
                   window._mascotTalk(data.error,
-                    { functional: true, error: true });
+                    { functional: true, error: true, event: 'error_message' });
                   window.showBubbleBar(0);
                   window._progressActive = false;
                   submitBtn.disabled = false;
@@ -116,14 +131,15 @@
           response.json().then(function (data) {
             var msg = (data && data.error) ? data.error : 'Upload failed. Please try again.';
             window.clearBackgroundTask();
-            window._mascotTalk(msg, { functional: true, error: true });
+            window._mascotTalk(msg,
+              { functional: true, error: true, event: 'error_message' });
             window.showBubbleBar(0);
             window._progressActive = false;
             submitBtn.disabled = false;
             submitBtn.textContent = 'Process My Learning Materials';
           }).catch(function () {
             window._mascotTalk('Upload failed. Please try again.',
-              { functional: true, error: true });
+              { functional: true, error: true, event: 'error_message' });
             window.showBubbleBar(0);
             window._progressActive = false;
             submitBtn.disabled = false;
@@ -132,7 +148,7 @@
         })
         .catch(function () {
           window._mascotTalk('Network error. Please try again.',
-            { functional: true, error: true });
+            { functional: true, error: true, event: 'error_message' });
           window.showBubbleBar(0);
           window._progressActive = false;
         });

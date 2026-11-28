@@ -277,7 +277,9 @@ def client_payload(mascot_id: str) -> dict:
     Logged-out greetings, signup lines and error-page lines must show
     without a /mascot/line request (and error pages must work when the
     server itself is failing), so the pools are rendered into the page
-    config. The same pools back the JS fallback when a fetch fails.
+    config. The same pools back the JS fallback when a fetch fails, and
+    back every 'pool'-source event row outright — scripted moments speak
+    locally, so the rare lines travel with the pools to keep their odds.
     """
     return {
         'events': {key: list(pool)
@@ -285,4 +287,7 @@ def client_payload(mascot_id: str) -> dict:
         'stages': dict(STAGE_LINES.get(mascot_id, {})),
         'error_prefix': ERROR_PREFIX.get(mascot_id, ''),
         'default_event': DEFAULT_EVENT.get(mascot_id, 'chatter'),
+        'rare_lines': {event: {'line': line, 'odds': odds}
+                       for (mid, event), (line, odds) in RARE_LINES.items()
+                       if mid == mascot_id},
     }

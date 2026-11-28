@@ -212,19 +212,24 @@
             return;
           }
           _noTaskStreak = 0;
-          // Sticky-error for the process poll (upload/parse flow),
-          // mirroring the generate-lessons poll. Prevents a
-          // background task from clobbering mascot-error.gif.
+          // Soft warnings (e.g. the RAG fallback) are warnings, not
+          // errors, and never open the sticky window. Sticky-error for
+          // the process poll mirrors the generate-lessons poll and
+          // prevents a background task from clobbering the error hold.
+          var isSoft = (window._mascotSoftKeys || [])
+            .indexOf(data.key) !== -1;
+          var procError = !isSoft
+            && (data.mascot_state === 'error' || data.error === true);
           if (processErrorShownAt > 0) {
             var sinceError = Date.now() - processErrorShownAt;
-            if (sinceError < PROCESS_ERROR_STICKY_MS && data.mascot_state !== 'error') {
+            if (sinceError < PROCESS_ERROR_STICKY_MS && !procError) {
               return;
             }
-            if (data.mascot_state !== 'error') {
+            if (!procError) {
               processErrorShownAt = 0;
             }
           }
-          if (data.mascot_state === 'error') {
+          if (procError) {
             processErrorShownAt = Date.now();
           }
 
@@ -233,23 +238,22 @@
           if (pct !== _lastPct) { _lastActivityAt = Date.now(); }
           _lastPct = pct;
 
-          // Server error text is a functional message: it gets through
-          // to every mascot (docs/MASCOTS.md sections 1-2). data.key is
-          // the stage key so Pip and Trace can show their own note.
-          var procError = data.mascot_state === 'error' || data.error === true;
-          window.setBubblePersistent(data.mascot || 'Processing your materials...',
-            { stageKey: data.key, functional: procError, error: procError });
-          window.showBubbleBar(pct);
-          // Map busy → variant A/B/C by progress % (same as generate poll).
-          // Always force a busy/happy/error state while the task is running
-          // so the sprite never falls back to idle mid-process.
-          var procState = data.mascot_state || 'busy';
-          if (procState === 'busy') {
-            var procPct = pct;
-            if (procPct >= 75) procState = 'busyC';
-            else if (procPct >= 40) procState = 'busyB';
+          // The event map owns the animation and the line
+          // (docs/MASCOTS.md sections 7-8): server error text is a
+          // functional message, soft keys are soft warnings, and the
+          // stage key picks the work loop from the stage table.
+          if (procError) {
+            window._mascotTalk(data.mascot || 'Processing failed.',
+              { functional: true, error: true, event: 'error_message' });
+          } else if (isSoft) {
+            window._mascotEvent('soft_warning', { msg: data.mascot });
+          } else {
+            window.setBubblePersistent(
+              data.mascot || 'Processing your materials...',
+              { stageKey: data.key });
+            window._mascotEvent('stage', { key: data.key });
           }
-          window.setMascotState(procState);
+          window.showBubbleBar(pct);
         })
         .catch(function () {});
     }, 2000);
@@ -292,8 +296,8 @@
           window.clearBackgroundTask();
           window.stopProgressPoll();
           window.stopProcessProgressPoll();
-          window.setBubblePersistent(resp.error,
-            { functional: true, error: true });
+          window._mascotTalk(resp.error,
+            { functional: true, error: true, event: 'error_message' });
           window.showBubbleBar(0);
           window._progressActive = false;
           var btn = document.getElementById('generate-lessons-btn');
@@ -395,8 +399,7 @@
       if (elapsed > HARD_TIMEOUT_MS) {
         window.stopProgressPoll();
         window.setBubblePersistent(
-          'Still working — generation may take a while. ' +
-          'You can navigate away and check back later.'
+          'Still working. Check back later from your Dashboard.'
         );
         return;
       }
@@ -417,49 +420,50 @@
           var pctNow = (typeof data.pct === 'number') ? data.pct : _lastGenPct;
           if (pctNow !== _lastGenPct) { _lastActivityAt = Date.now(); }
           _lastGenPct = pctNow;
-          // Sticky-error: if we showed an error recently, ignore
-          // non-error cosmetic updates until the sticky window
-          // expires. This prevents a background worker (e.g. TTS
-          // processing the next module) from immediately overwriting
-          // the mascot-error.gif with a busy update, which would make
-          // the error flash and vanish before the user can read it.
+          // Soft warnings (e.g. the RAG fallback) are warnings, not
+          // errors, and never open the sticky window. Sticky-error: if
+          // we showed a hard error recently, ignore non-error cosmetic
+          // updates until the sticky window expires. This prevents a
+          // background worker (e.g. TTS processing the next module)
+          // from immediately overwriting the error hold with a busy
+          // update, which would make the error flash and vanish before
+          // the user can read it.
+          var genSoft = (window._mascotSoftKeys || [])
+            .indexOf(data.key) !== -1;
+          var genError = !genSoft
+            && (data.mascot_state === 'error' || data.error === true);
           if (_errorShownAt > 0) {
             var sinceError = Date.now() - _errorShownAt;
-            if (sinceError < ERROR_STICKY_MS && data.mascot_state !== 'error') {
+            if (sinceError < ERROR_STICKY_MS && !genError) {
               // Still inside the sticky window and this is a non-error
               // update — skip the mascot swap but keep polling.
               return;
             }
             // Window expired or a new error arrived — reset so future
-            // busy/happy updates are honored normally.
-            if (data.mascot_state !== 'error') {
+            // updates are honored normally.
+            if (!genError) {
               _errorShownAt = 0;
             }
           }
-          if (data.mascot_state === 'error') {
+          if (genError) {
             _errorShownAt = Date.now();
           }
-          // Server error text is a functional message; data.key gives
-          // Pip and Trace their own stage note (docs/MASCOTS.md §8).
-          var genError = data.mascot_state === 'error' || data.error === true;
-          window.setBubblePersistent(data.mascot || 'Working on your lesson...',
-            { stageKey: data.key, functional: genError, error: genError });
-          window.showBubbleBar(pctNow);
-          if (data.mascot_state) {
-            // Map busy → variant A/B/C by progress % so the 45-90 min
-            // generation doesn't look frozen on one loop.  The backend
-            // only sends 'busy'; the variant is a client-side refinement.
-            // Always force a busy/happy/error state while generation runs
-            // so the sprite never falls back to idle mid-task.
-            var state = data.mascot_state;
-            if (state === 'busy') {
-              var pct = pctNow;
-              if (pct >= 75) state = 'busyC';
-              else if (pct >= 40) state = 'busyB';
-              else state = 'busy';
-            }
-            window.setMascotState(state);
+          // The event map owns the animation and the line
+          // (docs/MASCOTS.md sections 7-8): server error text is a
+          // functional message, soft keys are soft warnings, and the
+          // stage key picks the work loop from the stage table.
+          if (genError) {
+            window._mascotTalk(data.mascot || 'Working on your lesson...',
+              { functional: true, error: true, event: 'error_message' });
+          } else if (genSoft) {
+            window._mascotEvent('soft_warning', { msg: data.mascot });
+          } else {
+            window.setBubblePersistent(
+              data.mascot || 'Working on your lesson...',
+              { stageKey: data.key });
+            window._mascotEvent('stage', { key: data.key });
           }
+          window.showBubbleBar(pctNow);
         })
         .catch(function () {});
 
@@ -486,11 +490,11 @@
           if (data.task_status && data.task_status.error === true) {
             window.stopProgressPoll();
             window.clearBackgroundTask();
-            window.setBubblePersistent(
+            window._mascotTalk(
               (data.task_status.mascot && data.task_status.mascot !== 'Working on your lesson...')
                 ? data.task_status.mascot
-                : 'Generation failed — please retry.',
-              { functional: true, error: true });
+                : 'Generation failed \u2014 please retry.',
+              { functional: true, error: true, event: 'error_message' });
             window.showBubbleBar(0);
             window._progressActive = false;
             var genBtn = document.getElementById('generate-lessons-btn');
@@ -516,6 +520,12 @@
             if (!finalUrl && resolvedPathId) {
               finalUrl = '/lessons?path_id=' + encodeURIComponent(resolvedPathId);
             }
+            // The arrival page owns the done moment (docs/MASCOTS.md
+            // section 7): hand `lessons_ready` to the next page, which
+            // plays it exactly once and clears it.
+            try {
+              sessionStorage.setItem('mascot_pending_cue', 'lessons_ready');
+            } catch (e) { /* private mode — arrival plays no cue */ }
             window.location.href = finalUrl || window._generateRedirectUrl;
           }
         })

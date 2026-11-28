@@ -17,9 +17,10 @@
  * when a fetch fails (docs/MASCOTS.md sections 2 and 8).
  *
  * Each mascot has its own bubble skin (docs/MASCOTS.md section 4) on
- * the shared box in retro.css: Raster's CRT typewrites with a blinking
- * caret, Pip's LCD shows the line at once and blinks twice, Trace's
- * printout prints line by line like feeding paper.
+ * the shared box in retro.css: Raster's CRT and Pip's LCD typewrite
+ * with a blinking caret (only the colours differ), Trace's printout
+ * prints line by line like feeding paper. Nothing flashes
+ * (docs/MASCOTS.md section 1).
  */
 (function () {
   'use strict';
@@ -44,15 +45,21 @@
 
   // sessionStorage keys: the greeting flag makes `hello` play once per
   // browser session; the last-line timestamp carries Raster's chatter
-  // gap across pages so navigating neither resets nor triggers it.
+  // gap across pages so navigating neither resets nor triggers it; the
+  // pending cue hands a one-shot event to the next page (the
+  // `lessons_ready` hand-off, docs/MASCOTS.md section 7); the error flag
+  // remembers that this tab has seen an error, so the next done moment
+  // plays `recovered` first.
   var GREETED_KEY = 'mascot_greeted';
   var LAST_LINE_KEY = 'mascot_last_line_at';
+  var PENDING_CUE_KEY = 'mascot_pending_cue';
+  var ERROR_FLAG_KEY = 'mascot_seen_error';
 
   // CRT typewriter settings (kept in one place so progress.js can match).
   var TYPEWRITER_CHAR_DELAY_MS = 25;   // "really quickly" feel
 
-  // Reveal timings for the other bubble skins (docs/MASCOTS.md section 4).
-  var LCD_BLINK_MS = 360;    // two quick off-on screen blinks
+  // Reveal timing for the printout skin (docs/MASCOTS.md section 4);
+  // the CRT and LCD share the typewriter above.
   var PRINT_LINE_MS = 160;   // per-line paper feed on the printout
 
   // The bubble's hard text limit (docs/MASCOTS.md section 4).
@@ -60,7 +67,6 @@
 
   var _engine = null;
   var _mascotCfg = null;
-  var _legacyState = null;
 
   // ── Small helpers ─────────────────────────────────────────────────
 
@@ -129,9 +135,16 @@
 
   // Pick a scripted line client-side (no request), avoiding the one
   // said last. An empty pool means the mascot is silent for that event.
+  // Rare lines keep their odds (docs/MASCOTS.md section 2).
   var _lastLocalLine = '';
   function localLine(voices, event) {
     if (!voices) return '';
+    var rare = voices.rare_lines && voices.rare_lines[event];
+    if (rare && rare.line !== _lastLocalLine
+        && Math.floor(Math.random() * rare.odds) === 0) {
+      _lastLocalLine = rare.line;
+      return rare.line;
+    }
     var pool = voices.events[event] || voices.events[voices.default_event] || [];
     var candidates = [];
     for (var i = 0; i < pool.length; i++) {
@@ -144,12 +157,17 @@
     return line;
   }
 
-  // Fetch one line for an event key. Returns a Promise that resolves to
-  // a string — empty when the mascot is deliberately silent (e.g. Trace's
-  // greeting). Scripted-only pages (logged out, error pages) never ask
-  // /mascot/line; every failure path speaks from the config pools.
-  function _fetchMascotLine(cfg, event) {
-    if (cfg.scripted_only) {
+  // Resolve one line for an event key. The event-map row declares the
+  // source (docs/MASCOTS.md section 7): 'pool' speaks from the rendered
+  // pools with no request (scripted moments — goodbye, error pages,
+  // logged-out pages), 'llm' asks /mascot/line and falls back to the
+  // pools. Silence must not cost a network call: a mascot whose pool
+  // for the event is empty never triggers a request.
+  function _resolveLine(cfg, event, source) {
+    if (source === 'none') return Promise.resolve('');
+    var pool = (cfg.voices && cfg.voices.events[event]) || [];
+    if (source !== 'llm' && pool.length === 0) return Promise.resolve('');
+    if (cfg.scripted_only || source === 'pool') {
       return Promise.resolve(localLine(cfg.voices, event));
     }
     return fetch('/mascot/line?context=' + encodeURIComponent(event),
@@ -428,7 +446,10 @@
         return;
       }
       if (state.sleep === 'powered-down') return;
-      if (window._progressActive && state.workLoop) {
+      // The loop for the current situation: the work loop while a job
+      // runs, or another situation loop (listening, waiting) set
+      // through the event map.
+      if (state.workLoop) {
         requestLoop(state.workLoop, PRIO_EVENT);
         return;
       }
@@ -540,7 +561,7 @@
         var n = beh.click_talk_every;
         var talkSlot = Math.floor(Math.random() * n);
         for (var i = 0; i < n; i++) {
-          _clickBag.push(i === talkSlot ? 'talk' : 'reaction');
+          _clickBag.push(i === talkSlot ? 'line' : 'reaction');
         }
       }
       return _clickBag.pop();
@@ -553,7 +574,7 @@
       if (state.sleep !== 'awake') return;
       if (state.kind === 'oneshot' && state.prio === PRIO_CLICK) return;
       var draw = drawClickBag();
-      if (draw === 'talk' && !window._progressActive) {
+      if (draw === 'line' && !window._progressActive) {
         sayLine('click');
         return;
       }
@@ -610,6 +631,9 @@
         state.sleep = 'powered-down';
         // One-shot held on its final pose: no variety, no chatter.
         playNow(POWER_DOWN, { loop: false, prio: PRIO_EVENT, holdLast: true });
+        // The power-down line rides with the pose — Pip's "zzz..."
+        // (docs/MASCOTS.md sections 2 and 7); silent mascots say nothing.
+        sayLine('power_down', { keepAnim: true });
       }
       _sleepTimer = setTimeout(sleepTick, 1000);
     }
@@ -662,7 +686,7 @@
       if (!_storageGet(GREETED_KEY)) {
         _storageSet(GREETED_KEY, '1');
         requestOneShot(HELLO, PRIO_EVENT, function () {
-          if (beh.greeting_line) sayLine('session_hello');
+          if (beh.greeting_line) sayLine(cfg.hello_event || 'session_hello');
         });
       } else {
         // Later pages in the session: one quick glance, silent.
@@ -736,28 +760,6 @@
     });
   }
 
-  // Pip's LCD: the whole line appears at once, then the screen blinks
-  // off and on twice, quickly. The text is fully shown immediately; the
-  // promise resolves once the blink has played.
-  function blinkLcdInto(el, text) {
-    if (!el) return Promise.resolve();
-    el.textContent = text || '';
-    if (text) el.setAttribute('data-bubble-text', text);
-    if (!text || _prefersReducedMotion()) return Promise.resolve();
-    return new Promise(function (resolve) {
-      var bubble = document.getElementById('speech-bubble');
-      if (!bubble) {
-        resolve();
-        return;
-      }
-      bubble.classList.add('bubble-blink');
-      setTimeout(function () {
-        bubble.classList.remove('bubble-blink');
-        resolve();
-      }, LCD_BLINK_MS);
-    });
-  }
-
   // Split wrapped text into visual lines by measuring word boxes, then
   // rebuild as one block per line so each can print separately.
   function visualLines(el, text) {
@@ -819,9 +821,10 @@
     });
   }
 
-  // Dispatch on the skin from the config; no mascot ids here.
+  // Dispatch on the skin from the config; no mascot ids here. Raster's
+  // CRT and Pip's LCD share the typewriter — only the colours differ
+  // (docs/MASCOTS.md sections 1 and 4: nothing flashes).
   function revealInto(el, text, skin) {
-    if (skin === 'lcd') return blinkLcdInto(el, text);
     if (skin === 'printout') return printInto(el, text);
     return typewriteInto(el, text);
   }
@@ -832,57 +835,6 @@
       text: document.getElementById('bubble-text')
     };
   }
-
-  // ── Legacy state adapter ──────────────────────────────────────────
-  // Exposed always so callers on pages without a mascot stay harmless.
-  window.setMascotState = function (state) {
-    if (!_engine || !_mascotCfg) return;
-
-    // LEGACY: removed in Task 5
-    // The old state names that progress.js, upload.js and the inline
-    // script in lessons.html still send, mapped to the new animation
-    // names (docs/MASCOTS.md section 8). busyC and talk come from the
-    // config because they differ per mascot (Trace "writes" where
-    // Raster and Pip "speak") — no mascot id appears in this file.
-    var LEGACY_STATE_MAP = {
-      'idle': 'idle-blink',
-      'busy': 'processing',
-      'busyB': 'searching',
-      'busyC': _mascotCfg.behaviour.work_typing_anim,
-      'happy': 'success',
-      'error': 'error',
-      'talk': _mascotCfg.behaviour.talk_anim,
-      'wave': 'hello'
-    };
-
-    var raw = String(state || 'idle');
-    var key = null;
-    for (var k in LEGACY_STATE_MAP) {
-      if (k.toLowerCase() === raw.toLowerCase()) { key = k; break; }
-    }
-    if (key === null) key = 'idle';
-
-    if (key === 'error') {
-      // Error repeats extend the hold (progress.js's sticky window
-      // extends the same way) instead of replaying the animation.
-      _engine.errorEvent(LEGACY_STATE_MAP[key]);
-      _legacyState = key;
-      return;
-    }
-    if (_legacyState === key) return;   // polls repeat states every 2 s
-    _legacyState = key;
-
-    if (key === 'busy' || key === 'busyB' || key === 'busyC') {
-      _engine.setWorkLoop(LEGACY_STATE_MAP[key]);
-    } else if (key === 'idle') {
-      _engine.setWorkLoop(null);
-    } else if (key === 'talk') {
-      _engine.requestLoop(LEGACY_STATE_MAP[key], PRIO_EVENT);
-    } else {
-      // happy / wave: one-shots, then back to the current loop.
-      _engine.requestOneShot(LEGACY_STATE_MAP[key], PRIO_EVENT);
-    }
-  };
 
   // ── Init ──────────────────────────────────────────────────────────
 
@@ -899,20 +851,25 @@
     // The speak path for one line. ``msg`` is an app message shown
     // directly (functional, from e.g. upload.js); without it a line is
     // resolved for the event key in opts.event (docs/MASCOTS.md §7).
+    // A functional message tied to an event goes through the event map,
+    // so the row's animation plays with it.
     function talkLine(msg, opts) {
       opts = opts || {};
       var functional = !!opts.functional;
-      // Functional messages always get through — an app error must not
-      // disappear behind a running job (docs/MASCOTS.md section 1).
-      if (!functional && window._progressActive) return false;
+      var row = (cfg.events || {})[opts.event || ''] || null;
+      if (msg && row && !opts.keepAnim) {
+        return playEvent(opts.event, { msg: msg, error: opts.error });
+      }
       var els = getBubbleEls();
       if (!els.bubble || !els.text) return false;
       var token = ++_typewriterToken;
       els.bubble.classList.add('active');
-      // Talking animation via the behaviour engine's existing hook
-      // (docs/MASCOTS.md sections 6 and 9): "speaking", or "writing" for
-      // a mascot without it — configured server-side as talk_anim.
-      _engine.startTalking();
+      // The talk animation is only for moments where the line is the
+      // whole moment: click-talk, chatter and the greeting/wake-up
+      // lines (docs/MASCOTS.md sections 2 and 9). An event's own
+      // animation plays together with its line and must not be
+      // replaced, so keepAnim skips the talk hook.
+      if (!opts.keepAnim) _engine.startTalking();
       _engine.noteLineShown();
 
       function hideAfterLine() {
@@ -921,7 +878,7 @@
           if (token !== _typewriterToken) return;
           if (window._progressActive) return;
           els.bubble.classList.remove('active');
-          _engine.stopTalking();
+          if (!opts.keepAnim) _engine.stopTalking();
         }, 4000);
       }
 
@@ -938,13 +895,14 @@
           : capLine(msg));
         return true;
       }
-      _fetchMascotLine(cfg, opts.event || cfg.voices.default_event)
+      var source = row ? row.line : 'llm';
+      _resolveLine(cfg, opts.event || cfg.voices.default_event, source)
         .then(function (line) {
           if (token !== _typewriterToken) return;  // a newer call superseded us
           if (!line) {
             // Deliberately silent (e.g. Trace's session greeting).
             els.bubble.classList.remove('active');
-            _engine.stopTalking();
+            if (!opts.keepAnim) _engine.stopTalking();
             return;
           }
           show(line);
@@ -954,11 +912,116 @@
 
     var player = createSpritePlayer(el, cfg);
     // The behaviour engine asks for lines by event key (click, chatter,
-    // wake_up, session_hello); talkLine fetches or picks them.
-    _engine = createBehaviourEngine(cfg, player, el, function (event) {
-      return talkLine(null, { event: event });
+    // wake_up, session_hello, power_down); talkLine fetches or picks
+    // them. opts.keepAnim rides the line with the current animation
+    // instead of switching to the talk animation.
+    _engine = createBehaviourEngine(cfg, player, el, function (event, opts) {
+      return talkLine(null, {
+        event: event,
+        keepAnim: !!(opts && opts.keepAnim)
+      });
     });
     _mascotCfg = cfg;
+
+    // ── Event map dispatch (docs/MASCOTS.md sections 7-8) ───────────
+    // Every app event plays through the map rendered in the config: the
+    // row's animation, its optional follow-up (chained through the
+    // engine's pending slot), and its line riding along with it.
+
+    var _workLoopKey = null;
+    var _loopIdleTimer = null;
+    var _lastStageKey = null;
+
+    // End the situation loop (listening, waiting, a work stage) — but
+    // only if it is still the one this caller set.
+    function clearWorkLoop(key) {
+      if (key !== undefined && _workLoopKey !== key) return;
+      _workLoopKey = null;
+      clearTimeout(_loopIdleTimer);
+      _engine.setWorkLoop(null);
+    }
+
+    function playRow(key, row, opts) {
+      // The stage row resolves its animation per stage key (section 8).
+      var anim = row.anim === null
+        ? (cfg.stage_anims || {})[opts.key || '']
+        : row.anim;
+      if (!anim || !cfg.animations[anim]) return false;
+
+      function sayLine() {
+        if (row.line === 'none') return;
+        if (row.line === 'functional') {
+          if (opts.msg) {
+            talkLine(opts.msg, { functional: true, error: opts.error,
+                                 event: key, keepAnim: true });
+          }
+          return;
+        }
+        talkLine(null, { event: key, keepAnim: true });
+      }
+
+      if (cfg.animations[anim].loop) {
+        // A situation loop holds until another event replaces it
+        // (typing idles out after the gap on its row).
+        _engine.setWorkLoop(anim);
+        _workLoopKey = key;
+        if (row.idle_ms) {
+          clearTimeout(_loopIdleTimer);
+          _loopIdleTimer = setTimeout(function () {
+            clearWorkLoop(key);
+          }, row.idle_ms);
+        }
+        sayLine();
+        return true;
+      }
+
+      if (row.follow) {
+        // The follow-up lands in the pending slot: warning then
+        // encourage, notice then the glance at the bell.
+        _engine.requestOneShot(anim, PRIO_EVENT, sayLine);
+        _engine.requestOneShot(row.follow, PRIO_EVENT);
+        return true;
+      }
+      sayLine();
+      if (anim === 'error' || anim === 'warning') {
+        // Errors and warnings hold their final frame with the glow
+        // until the hold clears (section 6).
+        _engine.errorEvent(anim);
+      } else {
+        _engine.requestOneShot(anim, PRIO_EVENT);
+      }
+      return true;
+    }
+
+    function playEvent(key, opts) {
+      opts = opts || {};
+      var row = (cfg.events || {})[key];
+      if (!row) return false;
+
+      // Polls re-send the same stage every 2 s: its animation plays
+      // once per stage while the bubble text keeps updating on its own.
+      if (key === 'stage') {
+        if (opts.key === _lastStageKey) return true;
+        _lastStageKey = opts.key || null;
+      }
+
+      // First success after an error in this tab (section 7): the
+      // recovered row plays first and this done moment waits in the
+      // pending slot behind it.
+      if (row.recover && _storageGet(ERROR_FLAG_KEY)) {
+        _storageSet(ERROR_FLAG_KEY, '');
+        var rec = (cfg.events || {}).recovered;
+        if (rec) playRow('recovered', rec, {});
+      }
+
+      if (row.anim === 'error') {
+        // A hard error ends the running situation and arms `recovered`.
+        _storageSet(ERROR_FLAG_KEY, '1');
+        clearWorkLoop();
+      }
+      if (opts.replace) clearWorkLoop();
+      return playRow(key, row, opts);
+    }
 
     // Keep the floor at the measured footer height, at load and on
     // resize (docs/MASCOTS.md section 3: the feet share one baseline).
@@ -984,6 +1047,13 @@
     player.preload(eager);
 
     window._mascotTalk = talkLine;
+    // The event map's front door: pages name event keys only
+    // (docs/MASCOTS.md sections 7-8). opts.msg carries a functional
+    // message, opts.replace ends the current situation loop first, and
+    // opts.key is the stage key for the 'stage' row.
+    window._mascotEvent = playEvent;
+    // Progress payloads keys that are soft warnings (section 7).
+    window._mascotSoftKeys = cfg.soft_keys || [];
     // Expose the reveal so progress.js can reuse it. opts.stageKey swaps
     // in the mascot's own stage note (Pip/Trace) or keeps the server's
     // text (Raster); opts.functional flavours app messages.
@@ -994,6 +1064,14 @@
         text = functionalText(text, opts.error, voices);
       } else if (opts.stageKey && voices.stages && voices.stages[opts.stageKey]) {
         text = voices.stages[opts.stageKey];
+      }
+      // The 2 s progress poll re-sends the same stage text: a line the
+      // visible bubble is already showing is not re-revealed — a NEW
+      // line still reveals normally.
+      var bubble = document.getElementById('speech-bubble');
+      if (bubbleText && bubble && bubble.classList.contains('active')
+          && bubbleText.getAttribute('data-bubble-text') === text) {
+        return Promise.resolve();
       }
       return revealInto(bubbleText, text, cfg.bubble_skin);
     };
@@ -1010,6 +1088,74 @@
                        'touchstart'];
     for (var i = 0; i < inputEvents.length; i++) {
       document.addEventListener(inputEvents[i], _engine.onInput);
+    }
+
+    // Typing in a text field plays the listening loop until 3 s after
+    // the last key — the gap lives on the map's `typing` row
+    // (docs/MASCOTS.md section 7). While a long job runs the stage loop
+    // wins.
+    document.addEventListener('keydown', function (e) {
+      var t = e.target || {};
+      if ((t.tagName || '').toLowerCase() !== 'input'
+          && (t.tagName || '').toLowerCase() !== 'textarea') return;
+      var type = (t.type || 'text').toLowerCase();
+      if (type === 'button' || type === 'submit' || type === 'reset'
+          || type === 'checkbox' || type === 'radio' || type === 'file'
+          || type === 'image' || type === 'range' || type === 'color') return;
+      if (window._progressActive) return;
+      playEvent('typing', {});
+    });
+
+    // Logout (docs/MASCOTS.md section 7): play goodbye with its line,
+    // then navigate after the animation or 1.5 s, whichever comes
+    // first. A second click navigates at once, and if any of this fails
+    // the plain link keeps working.
+    var logoutLink = document.getElementById('logout-link');
+    if (logoutLink) {
+      var leaving = false;
+      logoutLink.addEventListener('click', function (e) {
+        if (leaving) return;
+        e.preventDefault();
+        leaving = true;
+        var row = (cfg.events || {}).logout || {};
+        var anim = cfg.animations[row.anim] || {};
+        playEvent('logout', {});
+        setTimeout(function () {
+          window.location.href = logoutLink.href;
+        }, Math.min(anim.total_ms || 1500, 1500));
+      });
+    }
+
+    // Page-load moments (docs/MASCOTS.md section 7): a cue stored by a
+    // route (read once in _mascot.html), else a cue the previous page
+    // handed over in sessionStorage (the `lessons_ready` hand-off, which
+    // it clears here), else the strongest flash category. A cue wins
+    // over a flash — flash rows only cover moments nothing else does.
+    var cue = el.getAttribute('data-cue') || '';
+    var pendingCue = _storageGet(PENDING_CUE_KEY);
+    if (pendingCue) _storageSet(PENDING_CUE_KEY, '');
+    if (!cue) cue = pendingCue;
+    if (cue) {
+      playEvent(cue, {});
+    } else {
+      var flashKey = flashEventKey();
+      if (flashKey) playEvent(flashKey, {});
+    }
+
+    function flashEventKey() {
+      var map = cfg.flash_events || {};
+      var best = null;
+      var rank = 0;
+      var flashEls = document.querySelectorAll('[data-flash-category]');
+      for (var f = 0; f < flashEls.length; f++) {
+        var fKey = map[flashEls[f].getAttribute('data-flash-category')];
+        if (!fKey) continue;
+        // Danger outranks warning outranks success (section 7).
+        var fRank = fKey === 'flash_danger' ? 3
+          : (fKey === 'flash_warning' ? 2 : 1);
+        if (fRank > rank) { rank = fRank; best = fKey; }
+      }
+      return best;
     }
 
     _engine.start();

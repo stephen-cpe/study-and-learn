@@ -19,7 +19,7 @@ GENERATE_STAGES = [
     {"stage": 1, "key": "embed",    "label": "Chunking & embedding", "pct": 25, "mascot": "Chunking + indexing...", "mascot_state": "busy"},
     {"stage": 2, "key": "retrieve", "label": "Retrieving context", "pct": 50, "mascot": "Scanning concepts...", "mascot_state": "busy"},
     {"stage": 3, "key": "generate", "label": "Generating lessons", "pct": 75, "mascot": "Building your lesson...", "mascot_state": "busy"},
-    {"stage": 4, "key": "finalize", "label": "Finalizing", "pct": 100, "mascot": "All done, {name}!", "mascot_state": "happy"},
+    {"stage": 4, "key": "finalize", "label": "Finalizing", "pct": 100, "mascot": "All done, {name}!", "mascot_state": "done"},
 ]
 
 PROCESS_STAGES = [
@@ -31,7 +31,7 @@ PROCESS_STAGES = [
     {"stage": 5, "key": "read_all",  "label": "Reading all pages",         "pct": 55,  "mascot": "Reading through every section...", "mascot_state": "busy"},
     {"stage": 6, "key": "relevance", "label": "Checking relevance",        "pct": 85,  "mascot": "Relevance check...", "mascot_state": "busy"},
     {"stage": 7, "key": "path",      "label": "Creating study path",       "pct": 93,  "mascot": "Building path...", "mascot_state": "busy"},
-    {"stage": 8, "key": "complete",  "label": "Complete",                  "pct": 100, "mascot": "All done, {name}!", "mascot_state": "happy"},
+    {"stage": 8, "key": "complete",  "label": "Complete",                  "pct": 100, "mascot": "All done, {name}!", "mascot_state": "done"},
 ]
 
 STAGES = GENERATE_STAGES

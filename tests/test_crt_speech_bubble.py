@@ -224,11 +224,11 @@ def test_functional_messages_use_the_speak_path():
 
 def test_every_reveal_honours_reduced_motion():
     """With prefers-reduced-motion every skin shows its text instantly
-    (docs/MASCOTS.md section 3): the definition plus the sprite player
-    and the three reveals."""
+    (docs/MASCOTS.md section 3): the definition, the sprite player and
+    the two reveals (Raster and Pip share the typewriter)."""
     js = _read(MASCOT_JS)
-    assert js.count('_prefersReducedMotion(') >= 5, (
-        'the CRT, LCD and printout reveals must all honour '
+    assert js.count('_prefersReducedMotion(') >= 4, (
+        'the typewriter and printout reveals must both honour '
         'prefers-reduced-motion'
     )
 
@@ -241,8 +241,57 @@ def test_bubble_typewrite_uses_the_per_skin_reveal():
     assert 'window._BUBBLE_TYPEWRITER_CHAR_DELAY_MS' in js, (
         'the CRT typewriter delay global must stay for progress.js'
     )
-    for reveal in ('typewriteInto', 'blinkLcdInto', 'printInto', 'revealInto'):
+    for reveal in ('typewriteInto', 'printInto', 'revealInto'):
         assert reveal in js, f'{reveal} missing from mascot.js'
+
+
+def test_no_lcd_blink_anywhere():
+    """The LCD blink strobed the whole screen at 5-6 flashes per second
+    (WCAG 2.3.1): every trace of it is gone (docs/MASCOTS.md §1)."""
+    blob = _read(RETRO_CSS) + '\n' + _read(MASCOT_JS)
+    for stale in ('bubble-blink', 'bubble-lcd-blink', 'LCD_BLINK_MS'):
+        assert stale not in blob, f'{stale} must be gone from CSS and JS'
+
+
+def test_lcd_reveal_is_the_typewriter():
+    """Pip's LCD uses exactly the same typewriter reveal as Raster's
+    CRT, caret included — only the colours differ (docs/MASCOTS.md §4)."""
+    js = _read(MASCOT_JS)
+    assert 'blinkLcdInto' not in js
+    reveal = js[js.index('function revealInto'):]
+    reveal = reveal[:reveal.index('function getBubbleEls')]
+    assert "skin === 'lcd'" not in reveal, (
+        'the LCD must not have a reveal of its own'
+    )
+    assert 'return typewriteInto(el, text);' in reveal
+    assert 'return printInto(el, text);' in reveal
+    # The caret styles exist once and take the skin's ink colour.
+    css = _read(RETRO_CSS)
+    caret = re.search(r'#bubble-text \.bubble-caret\s*\{[^}]*\}', css, re.S)
+    assert caret and 'var(--crt-fg)' in caret.group(0)
+
+
+def test_typewriter_reveal_skips_unchanged_text():
+    """The 2 s progress poll re-sends the same stage text: a line the
+    visible bubble already shows resolves without re-revealing, while a
+    NEW line still reveals normally."""
+    js = _read(MASCOT_JS)
+    body = js[js.index('window._bubbleTypewrite = function'):]
+    body = body[:body.index('window._BUBBLE_TYPEWRITER_CHAR_DELAY_MS')]
+    guard = "bubbleText.getAttribute('data-bubble-text') === text"
+    assert guard in body, (
+        '_bubbleTypewrite must compare the resolved text with '
+        'data-bubble-text'
+    )
+    assert "bubble.classList.contains('active')" in body, (
+        '_bubbleTypewrite must only skip while the bubble is visible'
+    )
+    skip = body.index('return Promise.resolve();')
+    reveal = body.index('return revealInto(bubbleText')
+    assert body.index(guard) < skip < reveal, (
+        'unchanged text must resolve before the reveal; changed text '
+        'must fall through to revealInto'
+    )
 
 
 def test_progress_js_uses_bubble_typewriter_for_persistent_messages():

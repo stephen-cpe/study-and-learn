@@ -148,6 +148,19 @@
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="{{ url_for('static', filename='js/mascot.js') }}"></script>
+<script>
+  // The arrival reaction (docs/MASCOTS.md section 7): the relevance
+  // label owns the done moment on this page. `recovered` plays first if
+  // this tab saw an error — the map handles that.
+  document.addEventListener('DOMContentLoaded', function () {
+    var label = {{ (relevance_result.relevance_label | default('partial') | trim | lower).split(' ')[0] | tojson }};
+    var key = label === 'strong' ? 'relevance_strong'
+      : (label === 'weak' ? 'relevance_weak' : 'relevance_partial');
+    if (typeof window._mascotEvent === 'function') {
+      window._mascotEvent(key);
+    }
+  });
+</script>
 <script src="{{ url_for('static', filename='js/progress.js') }}"></script>
 <script src="{{ url_for('static', filename='js/results.js') }}"></script>
 {% endblock %}

@@ -4,7 +4,8 @@ mascot.js and retro.css run in the browser, so these tests read them as
 text (the style of tests/test_crt_speech_bubble.py) and assert the
 behaviours docs/MASCOTS.md sections 3, 5 and 6 require: per-frame timing,
 reduced motion, tab-hidden pausing, session greeting and chatter state,
-the six priority levels, and the temporary legacy state adapter.
+the six priority levels, and that the temporary legacy state adapter is
+gone for good.
 """
 import re
 from pathlib import Path
@@ -111,21 +112,26 @@ def test_behaviour_priorities_match_mascots_doc():
     assert [int(n) for _, n in levels] == [1, 2, 3, 4, 5, 6]
 
 
-def test_legacy_adapter_in_exactly_one_place():
-    """progress.js, upload.js and lessons.html still send the old state
-    names; one labelled table maps them until Task 5 replaces them."""
+def test_legacy_state_adapter_is_gone():
+    """The temporary adapter (and every old sprite state name it mapped)
+    is removed: app events now go through the event map in
+    window._mascotEvent (tests/test_mascot_events.py covers the map), and
+    no caller sends old state names."""
     hits = []
     for path in (list((SRC / 'static' / 'js').glob('*.js'))
                  + list((SRC / 'templates').glob('*.html'))):
-        if 'LEGACY: removed in Task 5' in _read(path):
+        text = _read(path)
+        if 'LEGACY: removed in Task 5' in text:
             hits.append(path.name)
-    assert hits == ['mascot.js'], (
-        f'legacy state adapter must live in mascot.js only, found in {hits}'
-    )
+        assert 'setMascotState' not in text, (
+            f'{path.name} still calls the removed setMascotState adapter'
+        )
+    assert hits == [], f'legacy state adapter must be gone, found in {hits}'
     js = _read(MASCOT_JS)
-    for legacy in ('idle', 'busy', 'busyB', 'busyC', 'happy', 'error',
-                   'talk', 'wave'):
-        assert f"'{legacy}'" in js, f'legacy state {legacy!r} no longer mapped'
+    for legacy in ('busy', 'busyB', 'busyC', 'happy', 'talk', 'wave'):
+        assert f"'{legacy}'" not in js, (
+            f'old state name {legacy!r} must not appear in mascot.js'
+        )
 
 
 def test_mascot_box_is_sized_from_the_manifest():

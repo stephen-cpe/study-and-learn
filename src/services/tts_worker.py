@@ -58,7 +58,7 @@ TTS_STAGES = [
     {"stage": 0, "key": "tts_prepare", "label": "Preparing", "pct": 0, "mascot": "Warming up...", "mascot_state": "busy"},
     {"stage": 1, "key": "tts_record", "label": "Generating narration", "pct": 25, "mascot": "Recording narration...", "mascot_state": "busy"},
     {"stage": 2, "key": "tts_encode", "label": "Encoding audio", "pct": 75, "mascot": "Encoding audio...", "mascot_state": "busy"},
-    {"stage": 3, "key": "tts_complete", "label": "Complete", "pct": 100, "mascot": "All done, {name}!", "mascot_state": "happy"},
+    {"stage": 3, "key": "tts_complete", "label": "Complete", "pct": 100, "mascot": "All done, {name}!", "mascot_state": "done"},
 ]
 
 

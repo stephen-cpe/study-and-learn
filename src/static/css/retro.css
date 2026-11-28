@@ -1091,7 +1091,8 @@ h2, .section-title {
    area, 5-line cap, 70-character limit and progress bar slot. The skin
    blocks recolour the CRT variables and redecorate the inner layers
    only; they never touch the outer geometry (width, aspect-ratio,
-   font-size, placement). The text reveal differs per skin in mascot.js. */
+   font-size, placement). Raster and Pip share the typewriter reveal and
+   differ in colour alone; Trace's printout feeds line by line. */
 
 /* ── Pip: rectangular LCD in a plastic frame ───────────────────────── */
 #speech-bubble.bubble-skin-lcd {
@@ -1119,20 +1120,6 @@ h2, .section-title {
 #speech-bubble.bubble-skin-lcd #bubble-text {
     color: var(--crt-fg);
     text-shadow: none;
-}
-
-/* The screen blinks off and on twice, quickly, when a line lands. */
-#speech-bubble.bubble-skin-lcd.bubble-blink #bubble-text,
-#speech-bubble.bubble-skin-lcd.bubble-blink::before {
-    animation: bubble-lcd-blink 0.36s ease 1;
-}
-
-@keyframes bubble-lcd-blink {
-    0% { opacity: 1; }
-    20% { opacity: 0; }
-    40% { opacity: 1; }
-    60% { opacity: 0; }
-    80%, 100% { opacity: 1; }
 }
 
 /* Progress: a dark segmented LCD bar. */
@@ -1233,15 +1220,11 @@ h2, .section-title {
     box-shadow: none;
 }
 
-/* Reduced motion: text appears instantly in every skin, and the LCD
-   does not blink (docs/MASCOTS.md section 3). */
+/* Reduced motion: text appears instantly in every skin
+   (docs/MASCOTS.md section 3). */
 @media (prefers-reduced-motion: reduce) {
     #bubble-text .bubble-print-line {
         opacity: 1;
-        animation: none;
-    }
-    #speech-bubble.bubble-skin-lcd.bubble-blink #bubble-text,
-    #speech-bubble.bubble-skin-lcd.bubble-blink::before {
         animation: none;
     }
 }

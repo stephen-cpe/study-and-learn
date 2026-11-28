@@ -237,6 +237,11 @@
           if (data.all_ready) {
             var panel = document.getElementById('generation-status-panel');
             if (panel) panel.style.display = 'none';
+            // The job finished with no page change — this page owns the
+            // done moment (docs/MASCOTS.md section 7).
+            if (typeof window._mascotEvent === 'function') {
+              window._mascotEvent('job_complete');
+            }
             return;
           }
           setTimeout(poll, 1500);
@@ -318,6 +323,9 @@
           ? 'All materials covered — nicely done.'
           : 'No suggestions right now. Complete more modules first.';
         list.appendChild(done);
+        if (typeof window._mascotEvent === 'function') {
+          window._mascotEvent('suggestions_none', { replace: true });
+        }
         return;
       }
       items.forEach(function (s) {
@@ -348,6 +356,9 @@
         wrap.querySelector('.sg-generate').addEventListener('click', function () {
           this.disabled = true;
           this.textContent = 'Generating...';
+          if (typeof window._mascotEvent === 'function') {
+            window._mascotEvent('suggestion_accepted', { replace: true });
+          }
           fetch('/suggestions/accept', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -357,6 +368,9 @@
           }).catch(function () { alert('Could not generate materials. Please try again.'); });
         });
         wrap.querySelector('.sg-dismiss').addEventListener('click', function () {
+          if (typeof window._mascotEvent === 'function') {
+            window._mascotEvent('suggestion_dismissed');
+          }
           fetch('/suggestions/dismiss', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -397,15 +411,27 @@
     btn.addEventListener('click', function () {
       btn.disabled = true;
       btn.textContent = 'Looking...';
+      if (typeof window._mascotEvent === 'function') {
+        window._mascotEvent('suggestions_searching');
+      }
       fetch('/suggestions?path_id=' + encodeURIComponent(pathId), {
         headers: { 'Accept': 'application/json' }
       }).then(function (r) { return r.json(); }).then(function (data) {
-        render(data.suggestions || [], !!data.all_covered);
+        var items = data.suggestions || [];
+        render(items, !!data.all_covered);
         btn.disabled = false;
         btn.textContent = 'Refresh Suggestions';
+        if (typeof window._mascotEvent === 'function' && items.length) {
+          window._mascotEvent('suggestions_found', { replace: true });
+        }
       }).catch(function () {
         btn.disabled = false;
         btn.textContent = 'Find Suggested Topics';
+        // The page shows its own error text; the mascot just reacts
+        // (docs/MASCOTS.md section 7, soft_warning).
+        if (typeof window._mascotEvent === 'function') {
+          window._mascotEvent('soft_warning', { replace: true });
+        }
       });
     });
   })();
@@ -418,15 +444,18 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/mascot.js') }}"></script>
+{% if weak_topics %}
 <script>
-  // Show the happy mascot on the lessons page — the user just completed
-  // generation and is looking at their finished module grid. The mascot
-  // disappears when they click into a lesson deck (lesson_deck.html has
-  // no mascot).
+  // Weak Signals reaction (docs/MASCOTS.md section 7): once per view,
+  // 3 s after load. The arrival reaction (lessons_ready) has had its
+  // moment by then.
   document.addEventListener('DOMContentLoaded', function () {
-    if (typeof window.setMascotState === 'function') {
-      window.setMascotState('happy');
-    }
+    setTimeout(function () {
+      if (typeof window._mascotEvent === 'function') {
+        window._mascotEvent('weak_signals');
+      }
+    }, 3000);
   });
 </script>
+{% endif %}
 {% endblock %}

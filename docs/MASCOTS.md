@@ -15,6 +15,7 @@ Status: agreed with Stephen on 2026-11-28. The old Study Robot is retired, and R
 5. **No guilt.** Mascots never sulk, starve or "die" because the learner was away. Being idle makes them sleepy, and coming back makes them glad.
 6. **No emoji, no pixel icons in bubbles.** Text only, in the pixel font.
 7. **Animations are only ever added, never removed.** New ones come from the generators in `tools/mascots/`, followed by a rebuild of the web assets.
+8. **Nothing flashes.** No effect may switch on and off more than 3 times per second (WCAG 2.3.1).
 
 ---
 
@@ -83,7 +84,7 @@ Clippy was famous for interrupting. Trace is the opposite. It watches quietly, n
 
 - **Voice:** sentence case, one or two short lines (around 30 characters is typical, 70 is the hard max), ending in a full stop. Exclamation marks only for real wins.
 - **Source of lines:** scripted pools only, with data filled in where the app has it (progress %, path title). Trace never calls the LLM, so its facts are always accurate.
-- **It "talks" with `writing`, not `speaking`.** Trace has no `speaking` animation. Whenever Trace shows a line, it plays `writing`.
+- **It "talks" with `writing`, not `speaking`.** Trace has no `speaking` animation. `writing` is its talk animation, and the talk animation only plays when the line is the whole moment: click-talk, chatter, and the lines that follow the greeting and wake-up. Every other event's own animation plays together with its line.
 - **Pools:**
   - First page of the session (`session_hello`): silent. The `hello` animation does the talking.
   - Wake-up (`wake_up`): "Oh, hi. Missed you a little." / "There you are. Kept your place."
@@ -121,7 +122,7 @@ Every bubble uses the same box as the current CRT bubble: 200 px wide at a 4:3 r
 | Mascot | Style | How text appears | Colours |
 |---|---|---|---|
 | Raster | CRT monitor, as today | Typewriter at 25 ms per character with a blinking caret | Screen `#000000`, text `#33ff66`, bezel `#1a1a1a` / `#2a2a2a` |
-| Pip | Rectangular LCD in a plastic frame | The whole line appears at once, then the LCD blinks twice | Frame `#4d6ca1` with a `#314973` edge; screen a muted LCD green derived from Pip's mint `#84f4ac` (start near `#a8c8a0`); text `#0d0f1b` |
+| Pip | Rectangular LCD in a plastic frame | Typewriter, same as Raster (no blink) | Frame `#4d6ca1` with a `#314973` edge; screen a muted LCD green derived from Pip's mint `#84f4ac` (start near `#a8c8a0`); text `#0d0f1b` |
 | Trace | Dot-matrix printout: green-bar paper with tractor-feed holes down both edges | One line at a time, like a printer feeding paper | Paper `#f4f1e6`, bars `#e2eedd`, ink `#2a2f3a`, holes show the page background |
 
 The progress bar keeps each bubble's style: a green bar on the CRT, a dark segmented bar on the LCD, and an ink bar on the paper.
@@ -212,11 +213,11 @@ Line legend: **R** = Raster, LLM where marked, otherwise scripted. **P** = Pip's
 | Files selected but not submitted for 30 s | `files_waiting` | `waiting` loop until the next input | same | same |
 | Upload submitted | `upload_submitted` | `acknowledge`, then the stage loop · — | `acknowledge` · "nom nom!" | `acknowledge` · T |
 | Long-job stage (section 8) | `stage` | the stage's loop · server stage text | the stage's loop · stage sound | the stage's loop · stage note |
-| Job complete | `job_complete` | `success` · LLM | `celebrate` · P | `success` · T |
+| Job finished on the same page (for example narration finishing on Lessons) | `job_complete` | `success` · LLM | `celebrate` · P | `success` · T |
 | Error with an app message | `error_message` | `error` · the message verbatim | `error` · "uh oh! " + message | `error` · the message |
 | Error without a message | `error` | `error` · scripted | `error` · P | `error` · T |
 | Soft warning (for example, the RAG fallback) | `soft_warning` | `warning` · the message | `warning` · the message | `warning` · the message |
-| First success after an error in this tab | `recovered` | `success` · scripted | `relieved` · "phew!" | `relieved` · "That's better." |
+| First success after an error in this tab (plays before that arrival reaction) | `recovered` | `success` · scripted | `relieved` · "phew!" | `relieved` · "That's better." |
 | Results page: strong match | `relevance_strong` | `success` · LLM | `celebrate` · P | `success` · T |
 | Results page: partial match | `relevance_partial` | `unsure` · LLM | `unsure` · P | `curious` · T |
 | Results page: weak match | `relevance_weak` | `warning`, then `encourage` · LLM | `warning` · P | `warning` · T |
@@ -231,8 +232,7 @@ Line legend: **R** = Raster, LLM where marked, otherwise scripted. **P** = Pip's
 | Flash: success | `flash_success` | `acknowledge` · — | `acknowledge` · — | `acknowledge` · — |
 | Flash: danger | `flash_danger` | `error` · — | `error` · — | `error` · — |
 | Flash: warning | `flash_warning` | `warning` · — | `warning` · — | `warning` · — |
-| Path marked complete (dashboard) | `path_completed` | `celebrate` · LLM | `celebrate` · P | `success` · T |
-| Settings saved | `settings_saved` | `acknowledge` · — | `acknowledge` · — | `acknowledge` · — |
+| Path marked complete (dashboard) | `path_completed` | `celebrate` · LLM | `celebrate` · P | `celebrate` · T |
 | Logout clicked | `logout` | `goodbye` · scripted; navigate after the animation or 1.5 s, whichever comes first | `goodbye` · P | `goodbye` · T |
 | Error page 400 | `http_400` | `unsure` · scripted | `unsure` · P | `unsure` · T |
 | Error page 403 | `http_403` | `warning` · scripted | `warning` · P | `warning` · T |
@@ -242,6 +242,8 @@ Line legend: **R** = Raster, LLM where marked, otherwise scripted. **P** = Pip's
 | Wake-up | `wake_up` | `wake-up` · LLM or scripted | `wake-up` · P | `wake-up` · T |
 
 Flash rows apply only when no more specific event covers the same moment. Task code uses the keys in the Key column (`stage` covers every key in section 8), and line pools in section 2 are labelled with the same keys.
+
+When a long job finishes, the page the learner arrives on owns the done moment (`relevance_*` on results, `lessons_ready` on lessons) — the mascot never reacts twice in a row. `job_complete` fires only when a job finishes and the learner stays on the same page. The `lessons_ready` hand-off is client-side: the page that sends the learner to the lessons page stores the cue just before navigating, and the mascot plays it exactly once on arrival. When this tab has seen an error, `recovered` plays first and the arrival reaction follows through the behaviour engine's pending slot.
 
 ---
 
@@ -291,13 +293,13 @@ Every animation in every pack has at least one trigger. None is dead weight, and
 | `searching` | all | Stages `figures`/`retrieve`, Keep Learning search |
 | `reading` | all | Stages `parse`/`ocr`/`read_all` |
 | `typing` | all | Stages `path`/`generate` (Raster, Pip) and `path` (Trace) |
-| `writing` | Trace | Stages `generate`/`tts_record`, and whenever Trace shows a line |
-| `speaking` | Raster, Pip | Whenever they show a line, stage `tts_record` |
+| `writing` | Trace | Stages `generate`/`tts_record`, and Trace's talk lines (click-talk, chatter, the greeting and wake-up) |
+| `speaking` | Raster, Pip | Click-talk, chatter, the greeting and wake-up lines, stage `tts_record` |
 | `processing` | all | Stages `upload`/`index`/`embed`/`tts_prepare`/`tts_encode` |
 | `idea` | all | Suggestions found |
 | `success` | all | Job complete, strong match, accepted suggestion, stage `complete` |
-| `celebrate` | all | Pip's wins, path marked complete, Pip's click reaction |
-| `acknowledge` | all | Upload submitted, flash success, settings saved, none left, dismissed, click reaction |
+| `celebrate` | all | Pip's wins, path marked complete (all three), Pip's click reaction |
+| `acknowledge` | all | Upload submitted, flash success, none left, dismissed, click reaction |
 | `unsure` | all | Partial match, 400 page, Pip's Weak Signals and bell failure, Trace's click reaction |
 | `confused` | all | 404 page |
 | `warning` | all | Soft warnings, weak match, 403 page, bell failure, flash warning |

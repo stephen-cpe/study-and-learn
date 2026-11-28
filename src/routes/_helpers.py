@@ -50,6 +50,21 @@ def _resolve_goal() -> str:
     return path.learning_goal if path else ''
 
 
+def cue_mascot(event_key: str) -> None:
+    """Hand the next page with a mascot a one-shot reaction.
+
+    Like a flash message: the key is stored in the session and
+    ``_mascot.html`` reads it exactly once, and the behaviour engine
+    plays it on load (docs/MASCOTS.md section 7). Call it before
+    redirecting so the arrival page owns the moment. Never raises — a
+    broken session must not break the response.
+    """
+    try:
+        session['mascot_cue'] = event_key
+    except Exception:
+        pass
+
+
 def _resolve_texts() -> List[str]:
     """Return extracted texts, preferring session, falling back to DB.
 

@@ -76,9 +76,11 @@ def signup():
 
     # Signup is a logged-out page: always Raster, speaking from his
     # scripted signup lines with no /mascot/line request
-    # (docs/MASCOTS.md sections 2 and 7).
+    # (docs/MASCOTS.md sections 2 and 7). The greeting itself is the
+    # signup_hello row, not session_hello.
     g.mascot_force_id = DEFAULT_MASCOT
     g.mascot_scripted_only = True
+    g.mascot_hello_event = 'signup_hello'
     return render_template('signup.html')
 
 

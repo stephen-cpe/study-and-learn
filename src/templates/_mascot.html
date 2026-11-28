@@ -1,9 +1,13 @@
+{# Routes hand the page a one-shot reaction with cue_mascot() — like a
+   flash, it is read exactly once here (docs/MASCOTS.md section 7). #}
+{% set mascot_cue = session.pop('mascot_cue', '') %}
 <div class="mascot-wrapper"
      style="--mascot-frame-w: {{ mascot_config.frame_width }}px; --mascot-frame-h: {{ mascot_config.frame_height }}px; --mascot-ground: {{ mascot_config.ground_offset }}px;">
     <div id="mascot"
          class="mascot-sprite"
          role="img"
          aria-label="{{ mascot_config.name }} mascot"
+         data-cue="{{ mascot_cue }}"
          tabindex="0"></div>
     <div id="speech-bubble" class="bubble-skin-{{ mascot_config.bubble_skin }}">
         <span id="bubble-text">Booting neural link...</span>

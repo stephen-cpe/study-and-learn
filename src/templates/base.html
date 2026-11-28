@@ -42,7 +42,7 @@
                         <li><a class="dropdown-item" href="{{ url_for('main.settings') }}">Settings</a></li>
                         <li><hr class="dropdown-divider"></li>
                         <li><a class="dropdown-item" href="{{ url_for('main.reset_password') }}">Reset Password</a></li>
-                        <li><a class="dropdown-item" href="{{ url_for('main.logout') }}">Logout</a></li>
+                        <li><a class="dropdown-item" id="logout-link" href="{{ url_for('main.logout') }}">Logout</a></li>
                     </ul>
                 </div>
             </div>
@@ -54,7 +54,9 @@
         {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
         {% for category, message in messages %}
-        <div class="alert alert-{{ 'danger' if category == 'error' else 'success' if category == 'success' else 'info' }} alert-dismissible fade show" role="alert">
+        {# data-flash-category lets the mascot react when no more
+           specific cue covers the moment (docs/MASCOTS.md section 7). #}
+        <div class="alert alert-{{ 'danger' if category == 'error' else 'success' if category == 'success' else 'info' }} alert-dismissible fade show" role="alert" data-flash-category="{{ category }}">
             {{ message }}
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
@@ -159,10 +161,25 @@
       // durable cross-tab signal. Auth-gated: no bell markup when logged out.
           (function () {
             var POLL_MS = 15000;
+            var _lastUnread = null;
             function render(tasks, unread) {
           var badge = document.getElementById('task-bell-badge');
           var menu = document.getElementById('task-bell-menu');
           if (!badge || !menu) return;
+          // Mascot hook (docs/MASCOTS.md section 7): when the unread
+          // count rises, react to the newest finished task — a failure
+          // gets bell_failed, anything else bell_ready.
+          if (_lastUnread !== null && unread > _lastUnread
+              && typeof window._mascotEvent === 'function') {
+            var newest = null;
+            tasks.some(function (t) {
+              if (t.status !== 'running') { newest = t; return true; }
+              return false;
+            });
+            window._mascotEvent(newest && newest.status === 'failed'
+              ? 'bell_failed' : 'bell_ready');
+          }
+          _lastUnread = unread;
           if (unread > 0) {
             badge.style.display = '';
             badge.textContent = String(unread > 9 ? '9+' : unread);
