@@ -13,10 +13,10 @@
   var _processPollInterval = null;
   // Sticky-error window: when an ``error`` mascot_state arrives, we
   // ignore subsequent non-error cosmetic polls for this many ms so the
-  // mascot-error.gif stays visible long enough for the user to read the
-  // bubble message. Without this, a background worker (e.g. TTS) could
-  // clobber the error state with a ``busy`` update on the very next
-  // 2-second tick, making the error GIF flash and vanish instantly.
+  // mascot's error pose stays visible long enough for the user to read
+  // the bubble message. Without this, a background worker (e.g. TTS)
+  // could clobber the error state with a progress update on the very
+  // next 2-second tick, making the error reaction flash and vanish.
   var ERROR_STICKY_MS = 8000;
   var _errorShownAt = 0;
 

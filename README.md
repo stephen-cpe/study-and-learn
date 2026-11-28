@@ -136,6 +136,25 @@ Lint (the same command CI runs; install once with `pip install ruff`):
 ruff check src/ tests/ app.py config.py gunicorn.conf.py
 ```
 
+## Mascots
+
+The app ships three pixel-art mascots: **Raster** (the default), **Pip** and **Trace**. [`docs/MASCOTS.md`](docs/MASCOTS.md) is the behaviour spec, and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) section 5.6 describes the implementation.
+
+- **Source packs:** `tools/mascots/raster-animations/`, `pip-animations/` and `trace-animations/`. Each pack holds its frames, manifest and generator scripts. See [`tools/mascots/README.md`](tools/mascots/README.md) for the per-pack regeneration commands.
+- **Browser assets:** `src/static/images/mascots/<id>/` holds the committed sheets, `still.png`, picker previews and `manifest.json`. After changing any pack, rebuild all three from the repository root:
+
+  ```powershell
+  python tools/mascots/build_web_assets.py
+  ```
+
+- **Existing databases:** fresh installs get the column from `init_db.sql`; an existing database needs it added once:
+
+  ```sql
+  ALTER TABLE users ADD COLUMN mascot VARCHAR(16) NOT NULL DEFAULT 'raster';
+  ```
+
+To check the feature, run `pytest -q tests/test_mascot_*.py` (no Ollama or database server needed) and pick each mascot in **Settings** in the browser.
+
 ## Using Ollama Cloud (Optional)
 
 The `AI_BACKEND` env var selects the AI provider for chat and vision calls. The default is `local` (Ollama on `http://localhost:11434`); setting `AI_BACKEND=cloud` routes those calls through the Ollama Cloud OpenAI-compatible endpoint. Embeddings always use local Ollama (see below).

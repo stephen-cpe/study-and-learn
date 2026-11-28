@@ -883,11 +883,11 @@ def test_worker_uses_update_cosmetic_not_update_progress(
         assert path_after.generation_completed_at is not None
 
 
-# ── TTS worker error cosmetic (mascot-error.gif) ───────────────────
+# ── TTS worker error cosmetic (error pose) ──────────────────────────
 # When a module's TTS generation fails, the worker must publish a
-# cosmetic update with mascot_state='error' so the mascot-error.gif
-# is shown to the user. The ``error=True`` flag must be set so the
-# JS sticky-error window keeps the error GIF visible even if a
+# cosmetic update with mascot_state='error' so the error pose is
+# shown to the user. The ``error=True`` flag must be set so the
+# JS sticky-error window keeps that pose visible even if a
 # subsequent busy cosmetic arrives for the next module.
 
 def test_worker_publishes_error_cosmetic_on_module_failure(
@@ -895,7 +895,7 @@ def test_worker_publishes_error_cosmetic_on_module_failure(
 ):
     """When a module's TTS generation fails, the worker must call
     update_cosmetic with mascot_state='error' and error=True so the
-    mascot-error.gif is shown to the user.
+    mascot shows its error pose.
     """
     app, user = worker_client
     real_path_id = _seed_path(app, user, num_modules=2)
@@ -918,7 +918,7 @@ def test_worker_publishes_error_cosmetic_on_module_failure(
 
     entry = pt_get_progress(task_id)
     # The worker must have set mascot_state='error' and error=True
-    # so the JS shows mascot-error.gif and keeps it sticky.
+    # so the JS shows the error pose and keeps it sticky.
     assert entry['mascot_state'] == 'error', (
         f"Worker did not publish error cosmetic on failure; "
         f"mascot_state={entry.get('mascot_state')!r}"
@@ -1012,7 +1012,7 @@ def test_spawn_wrapper_publishes_error_on_catastrophic_failure(
 ):
     """If the TTS background thread dies with an uncaught error (e.g.
     app context push failure), the spawn wrapper must call mark_error
-    so the mascot-error.gif is shown.
+    so the mascot shows its error pose.
     """
     app, user = worker_client
     real_path_id = _seed_path(app, user, num_modules=1)

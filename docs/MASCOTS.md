@@ -36,7 +36,7 @@ Memory belongs to the learner, not the mascot. Whatever the learner switches to,
 Raster is the CRT-headed desktop robot from Azthreus Systems and the improved successor to the old Study Robot. He's the talker of the trio. Think of a warm co-pilot with a mission-control habit and a dry sense of humour. He calls the learner by name, narrates what's happening, and is the only one who gives a proper pep talk: `encourage` is his alone. Now and then he slips into arcade language ("Player 1 ready").
 
 - **Voice:** one line of at most 70 characters. Encouraging, a little nerdy, never preachy. Jokes are never at the learner's expense.
-- **Source of lines:** the LLM, via `/mascot/line`, for logged-in learners. Scripted pools are used for logged-out pages, error pages, goodbye, and whenever the LLM fails.
+- **Source of lines:** the LLM, via `/mascot/line`, for logged-in learners. Scripted pools are used for logged-out pages, error pages, the always-scripted `error` and `recovered` reactions, goodbye, and whenever the LLM fails. Wake-up tries the LLM first and falls back to the scripted line.
 - **Scripted pool for logged-out and fallback cases:**
   - Greeting, logged out (`session_hello`): "Welcome aboard. Log in and we'll get started." / "Systems up. Log in when you're ready."
   - Signup page (`signup_hello`): "New recruit! Fill this in and we're go." / "Fresh profile incoming. I'm excited."
@@ -83,7 +83,7 @@ The joke is the gap between who Pip thinks he is and who he actually is. In his 
 Clippy was famous for interrupting. Trace is the opposite. It watches quietly, notices everything and speaks only when it has something worth saying, which is why you end up trusting it. It's a little self-aware about being descended from Clippy, so it holds itself back. Its eyebrows do most of its acting, and the teal light on its collar is its mood light. When it does speak it's warm, dry and a bit wry, with the occasional paper or clip pun. The name works three ways: it traces sources, it's a stack trace, and it traces your progress.
 
 - **Voice:** sentence case, one or two short lines (around 30 characters is typical, 70 is the hard max), ending in a full stop. Exclamation marks only for real wins.
-- **Source of lines:** scripted pools only, with data filled in where the app has it (progress %, path title). Trace never calls the LLM, so its facts are always accurate.
+- **Source of lines:** scripted pools only — fixed scripted lines; Trace never calls the LLM.
 - **It "talks" with `writing`, not `speaking`.** Trace has no `speaking` animation. `writing` is its talk animation, and the talk animation only plays when the line is the whole moment: click-talk, chatter, and the lines that follow the greeting and wake-up. Every other event's own animation plays together with its line.
 - **Pools:**
   - First page of the session (`session_hello`): silent. The `hello` animation does the talking.
@@ -117,13 +117,13 @@ Clippy was famous for interrupting. Trace is the opposite. It watches quietly, n
 
 ## 4. Speech bubbles
 
-Every bubble uses the same box as the current CRT bubble: 200 px wide at a 4:3 ratio (170 px wide on phones), PressStart2P at 9 px, at most 5 lines, a **hard limit of 70 characters**, and the progress bar pinned to the bottom. All three are rectangular.
+Every bubble uses the same box as the current CRT bubble: 200 px wide at a 4:3 ratio (170 px wide on phones), PressStart2P at 9 px on desktop and 8 px on phones, at most 5 lines, a **hard limit of 70 characters**, and the progress bar pinned to the bottom. All three are rectangular.
 
 | Mascot | Style | How text appears | Colours |
 |---|---|---|---|
 | Raster | CRT monitor, as today | Typewriter at 25 ms per character with a blinking caret | Screen `#000000`, text `#33ff66`, bezel `#1a1a1a` / `#2a2a2a` |
-| Pip | Rectangular LCD in a plastic frame | Typewriter, same as Raster (no blink) | Frame `#4d6ca1` with a `#314973` edge; screen a muted LCD green derived from Pip's mint `#84f4ac` (start near `#a8c8a0`); text `#0d0f1b` |
-| Trace | Dot-matrix printout: green-bar paper with tractor-feed holes down both edges | One line at a time, like a printer feeding paper | Paper `#f4f1e6`, bars `#e2eedd`, ink `#2a2f3a`, holes show the page background |
+| Pip | Rectangular LCD in a plastic frame | Typewriter with a blinking caret, same as Raster; no whole-screen blink | Frame `#4d6ca1` with a `#314973` edge; screen a muted LCD green derived from Pip's mint `#84f4ac` (start near `#a8c8a0`); text `#0d0f1b` |
+| Trace | Dot-matrix printout: green-bar paper with tractor-feed holes down both edges | One line at a time, like a printer feeding paper | Paper `#f4f1e6` with a `#cfc9b4` edge, bars `#e2eedd`, ink `#2a2f3a`, tractor holes painted `var(--az-darker)` (`#050b14`) |
 
 The progress bar keeps each bubble's style: a green bar on the CRT, a dark segmented bar on the LCD, and an ink bar on the paper.
 
@@ -326,7 +326,7 @@ Every animation in every pack has at least one trigger. None is dead weight, and
 |---|---|
 | 2026-11-28 | Raster replaces the old Study Robot. All old robot assets, the generator and their tests are removed. |
 | 2026-11-28 | Learners pick a mascot in Settings. The "Change Mascot" section sits directly below "Change Profile Picture" and copies its modal UI. |
-| 2026-11-28 | Only Raster uses the LLM. Pip and Trace use scripted pools with data filled in. |
+| 2026-11-28 | Only Raster uses the LLM. Pip and Trace use fixed scripted pools. |
 | 2026-11-28 | Raster's unprompted chatter comes at least 180 s apart. Events still talk immediately. |
 | 2026-11-28 | Mascot memory is shared, the TTS voice stays independent, and there's no sound. |
 | 2026-11-28 | mimo's generator sources are kept under `tools/mascots/` so the animations can be regenerated and extended. |

@@ -292,6 +292,28 @@ def test_greeting_plays_once_per_session_then_glances():
     )
 
 
+def test_chatter_uses_the_shared_session_timestamp_and_can_be_off():
+    """docs/MASCOTS.md section 5: Raster's chatter gap is measured from
+    the last line of any kind in sessionStorage, so it carries across
+    pages. Pip and Trace never arm it."""
+    js = _read(MASCOT_JS)
+    delay = _between(js, 'function delayUntilChatter()',
+                     'function scheduleChatter(')
+    assert '_storageGetInt(LAST_LINE_KEY)' in delay
+    assert 'beh.chatter_gap_ms' in delay
+    note = _between(js, 'function noteLineShown()',
+                    '// ── Session greeting')
+    assert '_storageSetInt(LAST_LINE_KEY, Date.now());' in note, (
+        'every line must write the shared timestamp'
+    )
+    assert 'scheduleChatter();' in note
+    schedule = _between(js, 'function scheduleChatter(',
+                        'function chatterAttempt(')
+    assert 'if (!beh.chatter_enabled) return;' in schedule, (
+        'the registry flag is what keeps Pip and Trace silent'
+    )
+
+
 # ── Task 6 bug regressions ───────────────────────────────────────────
 
 def test_a_non_talk_line_ends_the_previous_talk_loop():

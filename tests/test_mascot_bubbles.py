@@ -158,6 +158,15 @@ class TestSkinCss:
         printout = self._skin_block('printout')
         assert '#f4f1e6' in printout and '#e2eedd' in printout, 'green-bar paper'
         assert '#2a2f3a' in printout, 'dark ink'
+        assert '#cfc9b4' in printout, 'the paper edge colour'
+        holes = re.search(
+            r'#speech-bubble\.bubble-skin-printout::before,\s*'
+            r'#speech-bubble\.bubble-skin-printout::after\s*\{[^}]*\}',
+            RETRO_CSS.read_text(encoding='utf-8'),
+        )
+        assert holes and 'var(--az-darker)' in holes.group(0), (
+            'the tractor holes must be painted --az-darker'
+        )
 
     def test_printout_has_tractor_feed_holes(self):
         css = RETRO_CSS.read_text(encoding='utf-8')

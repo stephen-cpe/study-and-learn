@@ -121,12 +121,12 @@ def update_cosmetic(task_id, **fields):
 def mark_error(task_id, mascot_msg=None, pct=None, label=None):
     """Publish a sticky error state for a task.
 
-    Sets ``mascot_state='error'`` (which drives the mascot-error sprite
+    Sets ``mascot_state='error'`` (which drives the mascot's error pose
     on the client), the provided mascot bubble message, and an
-    ``error=True`` flag that the JS client uses to keep the error
-    mascot visible for a short window even if subsequent ``busy``
-    cosmetic polls arrive (e.g. from a background TTS worker that is
-    still processing other modules).
+    ``error=True`` flag that the JS client uses to keep the error pose
+    visible for a short window even if subsequent progress polls arrive
+    (e.g. from a background TTS worker that is still processing other
+    modules).
 
     ``mascot_msg`` may contain ``{name}`` which is replaced with the
     learner's display name (stored on the task at ``create_task`` time).

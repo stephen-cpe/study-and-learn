@@ -179,6 +179,29 @@ class TestRows:
             'relevance_partial', 'relevance_strong', 'relevance_weak',
         ]
 
+    def test_follow_rows_match_the_doc(self):
+        """docs/MASCOTS.md section 7: weak match is warning then
+        encourage (Raster only), and a ready bell is notice then a
+        glance (Pip sways instead)."""
+        expected = {
+            'bell_ready': {
+                'raster': 'look-up',
+                'pip': 'idle-tail-sway',
+                'trace': 'look-up',
+            },
+            'relevance_weak': {
+                'raster': 'encourage',
+                'pip': None,
+                'trace': None,
+            },
+        }
+        actual = {
+            key: {mid: entry.get('follow') for mid, entry in row.items()}
+            for key, row in registry.EVENT_MAP.items()
+            if any(entry.get('follow') for entry in row.values())
+        }
+        assert actual == expected
+
 
 class TestAgreedDecisions:
     def test_trace_celebrates_path_completed(self):

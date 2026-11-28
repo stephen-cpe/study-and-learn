@@ -66,7 +66,6 @@
   var MAX_LINE_LENGTH = 70;
 
   var _engine = null;
-  var _mascotCfg = null;
 
   // ── Small helpers ─────────────────────────────────────────────────
 
@@ -976,7 +975,6 @@
         keepAnim: !!(opts && opts.keepAnim)
       });
     });
-    _mascotCfg = cfg;
 
     // ── Event map dispatch (docs/MASCOTS.md sections 7-8) ───────────
     // Every app event plays through the map rendered in the config: the

@@ -1,15 +1,15 @@
 """
-Tests for mascot-error.gif surfacing on failure paths.
+Tests for the mascot's error pose on failure paths.
 
 Verifies that mark_error is called in the three error surfaces:
   A. processing.py — document processing failures (AI down, parse fail)
   B. lessons.py    — lesson generation failures (AI down mid-generation)
   C. tts_worker.py — TTS failures (already covered in test_tts_worker.py)
 
-The mascot-error.gif is the user-facing visual signal that something
-went wrong. Without these mark_error calls, the mascot stays stuck
-in 'busy' state during failures, misleading the user into thinking
-the app is still working.
+The error pose and its message are the user-facing signal that something
+went wrong. Without these mark_error calls, a failed job leaves the
+bubble showing its last progress text and gives the learner no error
+reaction.
 """
 import io
 import json
@@ -105,7 +105,7 @@ def tts_error_client(monkeypatch):
 @patch('src.routes.processing.generate_summary')
 def test_processing_failure_publishes_mascot_error(mock_summary, error_client):
     """When document processing fails with a StudyAndLearnError, the
-    route must call mark_error so the mascot-error.gif is shown.
+    route must call mark_error so the mascot shows its error pose.
     """
     from src.services.exceptions import AIServiceError
     c, app, user = error_client
@@ -177,7 +177,7 @@ def test_generate_lessons_failure_publishes_mascot_error(
 ):
     """When lesson generation fails mid-loop with an uncaught error
     (e.g. a non-AIServiceError that the generators don't swallow),
-    the route must call mark_error so the mascot-error.gif is shown.
+    the route must call mark_error so the mascot shows its error pose.
 
     Note: AIServiceError is caught by lesson_generator.py and returns
     a fallback lesson, so it never reaches the route's except. We use
@@ -226,7 +226,7 @@ def test_tts_spawn_failure_publishes_mascot_error(
     mock_lesson, mock_quiz, tts_error_client, monkeypatch,
 ):
     """When the TTS background thread fails to spawn, the route must
-    call mark_error so the mascot-error.gif is shown.
+    call mark_error so the mascot shows its error pose.
     """
     c, app, user = tts_error_client
 

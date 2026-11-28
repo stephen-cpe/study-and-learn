@@ -267,9 +267,9 @@ def test_update_cosmetic_with_no_known_keys_is_noop():
 
 # ── mark_error ──────────────────────────────────────────────────────
 # mark_error is the canonical helper for surfacing failures to the
-# user via the mascot (mascot-error.gif) without crashing the request.
+# user via the mascot's error pose without crashing the request.
 # It sets mascot_state='error', a bubble message, and a sticky
-# ``error=True`` flag the JS client uses to keep the error GIF visible
+# ``error=True`` flag the JS client uses to keep that pose visible
 # for a short window even if subsequent busy polls arrive.
 
 def test_mark_error_sets_mascot_state_error():
@@ -334,7 +334,7 @@ def test_mark_error_on_unknown_task_is_noop():
 def test_mark_error_error_flag_survives_subsequent_busy_cosmetic():
     """The ``error=True`` flag must persist across a subsequent
     update_cosmetic(busy) call — the JS client reads it to keep the
-    error GIF sticky. update_cosmetic only overwrites fields it is
+    error pose sticky. update_cosmetic only overwrites fields it is
     given; if it does not pass ``error``, the flag must remain True."""
     task_id = create_task()
     mark_error(task_id, mascot_msg='AI down')

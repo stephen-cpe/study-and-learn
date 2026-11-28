@@ -74,10 +74,25 @@ def test_sheets_match_manifest():
 
 
 def test_uniform_body_height():
-    """All three mascots render at one visible height: 90 px within 1 px."""
+    """All three mascots render at one visible height: 90 px within 1 px.
+
+    The manifest value is the one CSS uses, so also measure the opaque
+    body in still.png: a build that wrote the right number but the wrong
+    picture would otherwise pass.
+    """
     for mid in MASCOTS:
-        body = _web_manifest(mid)['body_height']
+        man = _web_manifest(mid)
+        body = man['body_height']
         assert abs(body - 90) <= 1, f'{mid}: body_height {body}px is off the 90 px target'
+        with Image.open(WEB_DIR / mid / 'still.png') as img:
+            alpha = img.getchannel('A').point(lambda v: 255 if v >= 128 else 0)
+            bbox = alpha.getbbox()
+        assert bbox is not None, f'{mid}: still.png is fully transparent'
+        measured = bbox[3] - bbox[1]
+        assert measured == body, (
+            f'{mid}: still.png shows {measured}px of body but the manifest '
+            f'says {body}px'
+        )
 
 
 def test_ground_offset_marks_the_feet():

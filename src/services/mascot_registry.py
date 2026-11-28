@@ -50,9 +50,6 @@ _GLANCE_ANIMS = ['look-up', 'look-left', 'look-right', 'look-down', 'notice']
 # through the behaviour engine's pending slot. Call sites name event
 # keys only; animation names never leave this map and its stage table.
 
-_TOKENS = ('talk', 'glance')
-
-
 def _row(anim, line, follow=None, recover=False, idle_ms=None):
     row = {'anim': anim, 'follow': follow, 'line': line}
     if recover:
