@@ -44,6 +44,8 @@ Raster is the CRT-headed desktop robot from Azthreus Systems and the improved su
   - Success (`job_complete`, `lessons_ready`, `path_completed`, `relevance_strong`): "Mission accomplished." / "Nailed it. Logging that one."
   - Encourage (`relevance_weak`, `weak_signals`): "Not every launch clears the pad. Again?" / "Rough one. You'll get it next pass."
   - Idea (`suggestions_found`): "Found some routes worth exploring." / "New coordinates. Take a look."
+  - Error, no app message (`error`): "Hit some turbulence. Let's try that again." / "Something glitched on my end. One more go?"
+  - Recovered (`recovered`): "Back on course. Nice recovery." / "All systems green again."
   - Wake-up (`wake_up`): "Back online. Welcome back." / "Rebooted and ready."
   - Goodbye (`logout`): "Signing off. See you next session."
   - Error pages (`http_400`, `http_403`, `http_404`, `http_500`): 400 "That request got scrambled. One more try?" / 403 "Access denied. Even my clearance can't open it." / 404 "404. That page drifted out of orbit." / 500 "System fault on our side. Try again shortly."
@@ -245,7 +247,7 @@ Flash rows apply only when no more specific event covers the same moment. Task c
 
 ## 8. Long-job stages
 
-Every stage carries a stable `key`; the animation and the Pip/Trace text hang off that key. Raster keeps the server's stage text.
+Every stage carries a stable `key`; the animation and the Pip/Trace text hang off that key. Raster keeps the server's stage text. (`read_all` is published by the full-coverage map step in `processing.py`, which rotates its label while it reads.)
 
 | Stage key | Where it comes from | Animation (Trace, if different) | Pip | Trace |
 |---|---|---|---|---|

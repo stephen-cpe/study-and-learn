@@ -26,7 +26,10 @@ from src.routes import (
 
 @bp.app_errorhandler(400)
 def bad_request(e):
-    from flask import render_template
+    from flask import g, render_template
+    # Error pages are scripted-only: the http_* pools cover every mascot
+    # and the server itself may be failing (docs/MASCOTS.md section 2).
+    g.mascot_scripted_only = True
     return render_template('error.html', code=400,
                            message='Bad Request',
                            detail='The server could not understand the request.'), 400
@@ -34,7 +37,8 @@ def bad_request(e):
 
 @bp.app_errorhandler(403)
 def forbidden(e):
-    from flask import render_template
+    from flask import g, render_template
+    g.mascot_scripted_only = True
     return render_template('error.html', code=403,
                            message='Access Denied',
                            detail='You do not have permission to access this page.'), 403
@@ -42,7 +46,8 @@ def forbidden(e):
 
 @bp.app_errorhandler(404)
 def not_found(e):
-    from flask import render_template
+    from flask import g, render_template
+    g.mascot_scripted_only = True
     return render_template('error.html', code=404,
                            message='Page Not Found',
                            detail='The page you are looking for does not exist.'), 404
@@ -50,8 +55,9 @@ def not_found(e):
 
 @bp.app_errorhandler(500)
 def internal_error(e):
+    from flask import g, render_template
     db.session.rollback()
-    from flask import render_template
+    g.mascot_scripted_only = True
     return render_template('error.html', code=500,
                            message='Internal Server Error',
                            detail='Something went wrong on our end. Please try again later.'), 500

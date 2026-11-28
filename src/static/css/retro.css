@@ -1086,6 +1086,166 @@ h2, .section-title {
     }
 }
 
+/* ===== BUBBLE SKINS (docs/MASCOTS.md section 4) ======================
+   The box is identical for every mascot — same size, position, text
+   area, 5-line cap, 70-character limit and progress bar slot. The skin
+   blocks recolour the CRT variables and redecorate the inner layers
+   only; they never touch the outer geometry (width, aspect-ratio,
+   font-size, placement). The text reveal differs per skin in mascot.js. */
+
+/* ── Pip: rectangular LCD in a plastic frame ───────────────────────── */
+#speech-bubble.bubble-skin-lcd {
+    --crt-bezel: #4d6ca1;
+    --crt-bezel-edge: #314973;
+    --crt-bg: #a8c8a0;                 /* muted LCD green from Pip's mint */
+    --crt-fg: #0d0f1b;                 /* dark LCD ink */
+    --crt-fg-dim: rgba(13, 15, 27, 0.45);
+    --crt-glow: transparent;
+    border-radius: 8px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.7);
+}
+
+#speech-bubble.bubble-skin-lcd::before {
+    background: var(--crt-bg);
+    border-radius: 4px;
+    box-shadow: inset 0 0 6px rgba(13, 15, 27, 0.25);
+}
+
+/* No scanlines, no vignette: a plain LCD screen. */
+#speech-bubble.bubble-skin-lcd::after {
+    content: none;
+}
+
+#speech-bubble.bubble-skin-lcd #bubble-text {
+    color: var(--crt-fg);
+    text-shadow: none;
+}
+
+/* The screen blinks off and on twice, quickly, when a line lands. */
+#speech-bubble.bubble-skin-lcd.bubble-blink #bubble-text,
+#speech-bubble.bubble-skin-lcd.bubble-blink::before {
+    animation: bubble-lcd-blink 0.36s ease 1;
+}
+
+@keyframes bubble-lcd-blink {
+    0% { opacity: 1; }
+    20% { opacity: 0; }
+    40% { opacity: 1; }
+    60% { opacity: 0; }
+    80%, 100% { opacity: 1; }
+}
+
+/* Progress: a dark segmented LCD bar. */
+#speech-bubble.bubble-skin-lcd .bubble-progress {
+    border-top-color: var(--crt-fg-dim);
+}
+#speech-bubble.bubble-skin-lcd .bubble-progress-track {
+    background: rgba(13, 15, 27, 0.12);
+    border-color: var(--crt-fg-dim);
+    border-radius: 2px;
+}
+#speech-bubble.bubble-skin-lcd .bubble-progress-fill {
+    background: repeating-linear-gradient(
+        90deg,
+        var(--crt-fg) 0 6px,
+        transparent 6px 8px
+    );
+    border-radius: 1px;
+    box-shadow: none;
+}
+
+/* ── Trace: dot-matrix printout on green-bar paper ─────────────────── */
+#speech-bubble.bubble-skin-printout {
+    --crt-bezel: #f4f1e6;
+    /* The paper's own edge (the doc leaves the border unspecified). */
+    --crt-bezel-edge: #cfc9b4;
+    --crt-bg: transparent;
+    --crt-fg: #2a2f3a;                 /* dark ink */
+    --crt-fg-dim: rgba(42, 47, 58, 0.45);
+    --crt-glow: transparent;
+    background:
+        repeating-linear-gradient(
+            to bottom,
+            #f4f1e6 0 43px,
+            #e2eedd 43px 86px
+        );
+    border-radius: 2px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.7);
+}
+
+/* Tractor-feed holes down both edges, showing the page background. */
+#speech-bubble.bubble-skin-printout::before,
+#speech-bubble.bubble-skin-printout::after {
+    inset: auto;
+    top: 4px;
+    bottom: 4px;
+    width: 9px;
+    border-radius: 0;
+    background:
+        radial-gradient(circle at center,
+            var(--az-darker) 2.5px, transparent 3px) 0 0 / 9px 13px repeat-y;
+    box-shadow: none;
+    mix-blend-mode: normal;
+}
+#speech-bubble.bubble-skin-printout::before {
+    left: 3px;
+}
+#speech-bubble.bubble-skin-printout::after {
+    right: 3px;
+}
+
+#speech-bubble.bubble-skin-printout #bubble-text {
+    color: var(--crt-fg);
+    text-shadow: none;
+}
+
+/* Lines print one at a time, like paper feeding: each slides up a few
+   pixels as it lands. mascot.js reveals them in wrapped-line order. */
+#bubble-text .bubble-print-line {
+    display: block;
+    opacity: 0;
+}
+#bubble-text .bubble-print-line.is-printing {
+    animation: bubble-print-feed 0.14s ease-out forwards;
+}
+#bubble-text .bubble-word {
+    /* Measurement probe used to discover the wrapped lines. */
+    display: inline;
+}
+
+@keyframes bubble-print-feed {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Progress: an ink bar. */
+#speech-bubble.bubble-skin-printout .bubble-progress {
+    border-top-color: var(--crt-fg-dim);
+}
+#speech-bubble.bubble-skin-printout .bubble-progress-track {
+    background: rgba(42, 47, 58, 0.1);
+    border-color: var(--crt-fg-dim);
+    border-radius: 2px;
+}
+#speech-bubble.bubble-skin-printout .bubble-progress-fill {
+    background: var(--crt-fg);
+    border-radius: 1px;
+    box-shadow: none;
+}
+
+/* Reduced motion: text appears instantly in every skin, and the LCD
+   does not blink (docs/MASCOTS.md section 3). */
+@media (prefers-reduced-motion: reduce) {
+    #bubble-text .bubble-print-line {
+        opacity: 1;
+        animation: none;
+    }
+    #speech-bubble.bubble-skin-lcd.bubble-blink #bubble-text,
+    #speech-bubble.bubble-skin-lcd.bubble-blink::before {
+        animation: none;
+    }
+}
+
 /* ===== RESPONSIVE ENHANCEMENTS ===== */
 @media (max-width: 768px) {
     .lessons-grid {

@@ -95,7 +95,8 @@ def progress():
     task_id = request.args.get('task_id', '') or session.sid
     status = progress_tracker.get_progress(task_id)
     if status is None:
-        return jsonify({'stage': -1, 'label': 'No task', 'pct': 0, 'mascot': ''})
+        return jsonify({'stage': -1, 'label': 'No task', 'pct': 0,
+                        'mascot': '', 'mascot_state': '', 'key': ''})
     return jsonify(status)
 
 
@@ -143,29 +144,35 @@ def clear_background_tasks():
 @bp.route('/mascot/line')
 @login_required
 def mascot_line():
-    """Return a short, personalized mascot line for the CRT speech bubble.
+    """Return a short, personalized mascot line for the speech bubble.
 
     Query params:
-        context: 'idle' (default), 'dashboard', 'lessons',
-                 'lesson_complete', 'error', 'progress'
+        context: an event key from docs/MASCOTS.md section 7 (for example
+                 'session_hello', 'chatter', 'click', 'wake_up',
+                 'job_complete'). Unknown keys fall back to a safe
+                 default. A 'mascot' parameter is deliberately ignored —
+                 the mascot always comes from the logged-in user.
         path_id: optional — if provided, use that path's context;
                  otherwise fall back to the most recent active path.
 
     Returns:
-        {"text": "...", "state": "idle"} — never errors (always 200).
+        {"text": "...", "mascot": "<id>"} — never errors (always 200).
+        "text" is empty only when the mascot is deliberately silent for
+        the event (Trace's session greeting).
     """
     from src.services.mascot_lines import generate_line
+    from src.services.mascot_registry import active_mascot_id
+    from src.services.mascot_voices import DEFAULT_EVENT, EVENT_KEYS
 
-    event = request.args.get('context', 'idle').lower()
-    valid = {'idle', 'dashboard', 'lessons', 'lesson_complete',
-             'error', 'progress'}
-    if event not in valid:
-        event = 'idle'
+    mascot_id = active_mascot_id()
+    event = (request.args.get('context') or '').lower()
+    if event not in EVENT_KEYS:
+        event = DEFAULT_EVENT[mascot_id]
 
     # Determine the learner's current study path + progress
     path_title = None
     progress_pct = None
-    page = event if event in ('dashboard', 'lessons') else None
+    page = request.args.get('page') or None
 
     path_id = request.args.get('path_id')
     if path_id:
@@ -192,8 +199,9 @@ def mascot_line():
         path_title=path_title,
         progress_pct=progress_pct,
         page=page,
+        mascot_id=mascot_id,
     )
-    return jsonify({'text': line, 'state': 'talk' if event != 'error' else 'error'})
+    return jsonify({'text': line, 'mascot': mascot_id})
 
 
 @bp.route('/process', methods=['POST'])
@@ -410,6 +418,9 @@ def process():
                 label=label,
                 mascot=mascot_msg,
                 mascot_state='busy',
+                # The map step is the "Reading all pages" stage
+                # (docs/MASCOTS.md section 8).
+                key='read_all',
             )
 
         full = build_full_coverage_context(
@@ -428,6 +439,9 @@ def process():
                     task_id,
                     mascot='RAG retrieval failed — using full text instead.',
                     mascot_state='error',
+                    # A soft warning, not a hard error (docs/MASCOTS.md
+                    # section 7); Task 5 animates it accordingly.
+                    key='rag_fallback',
                 )
 
         if is_ajax:

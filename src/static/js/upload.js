@@ -101,7 +101,8 @@
                   window.resumeBackgroundTask();
                 } else if (data.error) {
                   window.clearBackgroundTask();
-                  window._mascotTalk(data.error);
+                  window._mascotTalk(data.error,
+                    { functional: true, error: true });
                   window.showBubbleBar(0);
                   window._progressActive = false;
                   submitBtn.disabled = false;
@@ -115,13 +116,14 @@
           response.json().then(function (data) {
             var msg = (data && data.error) ? data.error : 'Upload failed. Please try again.';
             window.clearBackgroundTask();
-            window._mascotTalk(msg);
+            window._mascotTalk(msg, { functional: true, error: true });
             window.showBubbleBar(0);
             window._progressActive = false;
             submitBtn.disabled = false;
             submitBtn.textContent = 'Process My Learning Materials';
           }).catch(function () {
-            window._mascotTalk('Upload failed. Please try again.');
+            window._mascotTalk('Upload failed. Please try again.',
+              { functional: true, error: true });
             window.showBubbleBar(0);
             window._progressActive = false;
             submitBtn.disabled = false;
@@ -129,7 +131,8 @@
           });
         })
         .catch(function () {
-          window._mascotTalk('Network error. Please try again.');
+          window._mascotTalk('Network error. Please try again.',
+            { functional: true, error: true });
           window.showBubbleBar(0);
           window._progressActive = false;
         });

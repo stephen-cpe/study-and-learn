@@ -3,13 +3,13 @@ Authentication routes — signup, login, logout, password reset.
 """
 from urllib.parse import urlparse
 
-from flask import flash, redirect, render_template, request, session, url_for
+from flask import flash, g, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 
 from src import db
 from src.models import User
 from src.routes import bp
-from src.services.mascot_registry import DISPLAY, picker_options
+from src.services.mascot_registry import DEFAULT_MASCOT, DISPLAY, picker_options
 from src.services.settings_service import (
     ALLOWED_AVATARS,
     DEFAULT_DIFFICULTY,
@@ -74,6 +74,11 @@ def signup():
         flash('Account created successfully!', 'success')
         return redirect(url_for('main.index'))
 
+    # Signup is a logged-out page: always Raster, speaking from his
+    # scripted signup lines with no /mascot/line request
+    # (docs/MASCOTS.md sections 2 and 7).
+    g.mascot_force_id = DEFAULT_MASCOT
+    g.mascot_scripted_only = True
     return render_template('signup.html')
 
 

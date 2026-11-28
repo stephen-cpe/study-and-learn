@@ -134,14 +134,14 @@
     return true;
   };
 
-  window.setBubblePersistent = function (text) {
+  window.setBubblePersistent = function (text, opts) {
     window._progressActive = true;
     var bubble = document.getElementById('speech-bubble');
     var bubbleText = document.getElementById('bubble-text');
     if (bubble && bubbleText) {
       bubble.classList.add('active');
       if (typeof window._bubbleTypewrite === 'function') {
-        window._bubbleTypewrite(text || 'Working...');
+        window._bubbleTypewrite(text || 'Working...', opts || {});
       } else {
         bubbleText.textContent = text || 'Working...';
       }
@@ -233,7 +233,12 @@
           if (pct !== _lastPct) { _lastActivityAt = Date.now(); }
           _lastPct = pct;
 
-          window.setBubblePersistent(data.mascot || 'Processing your materials...');
+          // Server error text is a functional message: it gets through
+          // to every mascot (docs/MASCOTS.md sections 1-2). data.key is
+          // the stage key so Pip and Trace can show their own note.
+          var procError = data.mascot_state === 'error' || data.error === true;
+          window.setBubblePersistent(data.mascot || 'Processing your materials...',
+            { stageKey: data.key, functional: procError, error: procError });
           window.showBubbleBar(pct);
           // Map busy → variant A/B/C by progress % (same as generate poll).
           // Always force a busy/happy/error state while the task is running
@@ -287,7 +292,8 @@
           window.clearBackgroundTask();
           window.stopProgressPoll();
           window.stopProcessProgressPoll();
-          window.setBubblePersistent(resp.error);
+          window.setBubblePersistent(resp.error,
+            { functional: true, error: true });
           window.showBubbleBar(0);
           window._progressActive = false;
           var btn = document.getElementById('generate-lessons-btn');
@@ -411,7 +417,6 @@
           var pctNow = (typeof data.pct === 'number') ? data.pct : _lastGenPct;
           if (pctNow !== _lastGenPct) { _lastActivityAt = Date.now(); }
           _lastGenPct = pctNow;
-
           // Sticky-error: if we showed an error recently, ignore
           // non-error cosmetic updates until the sticky window
           // expires. This prevents a background worker (e.g. TTS
@@ -434,7 +439,11 @@
           if (data.mascot_state === 'error') {
             _errorShownAt = Date.now();
           }
-          window.setBubblePersistent(data.mascot || 'Working on your lesson...');
+          // Server error text is a functional message; data.key gives
+          // Pip and Trace their own stage note (docs/MASCOTS.md §8).
+          var genError = data.mascot_state === 'error' || data.error === true;
+          window.setBubblePersistent(data.mascot || 'Working on your lesson...',
+            { stageKey: data.key, functional: genError, error: genError });
           window.showBubbleBar(pctNow);
           if (data.mascot_state) {
             // Map busy → variant A/B/C by progress % so the 45-90 min
@@ -480,7 +489,8 @@
             window.setBubblePersistent(
               (data.task_status.mascot && data.task_status.mascot !== 'Working on your lesson...')
                 ? data.task_status.mascot
-                : 'Generation failed — please retry.');
+                : 'Generation failed — please retry.',
+              { functional: true, error: true });
             window.showBubbleBar(0);
             window._progressActive = false;
             var genBtn = document.getElementById('generate-lessons-btn');

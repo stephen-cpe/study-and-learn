@@ -15,9 +15,22 @@ def test_stages_enumeration():
     assert len(GENERATE_STAGES) == 5
     for s in GENERATE_STAGES:
         assert 'stage' in s
+        assert 'key' in s
         assert 'label' in s
         assert 'pct' in s
         assert 'mascot' in s
+
+
+def test_stage_keys_are_stable():
+    """Every stage carries its docs/MASCOTS.md section 8 key so the
+    Pip/Trace bubble text (and later the animation) can follow it."""
+    assert [s['key'] for s in GENERATE_STAGES] == [
+        'parse', 'embed', 'retrieve', 'generate', 'finalize',
+    ]
+    assert [s['key'] for s in PROCESS_STAGES] == [
+        'upload', 'parse', 'ocr', 'figures', 'index', 'read_all',
+        'relevance', 'path', 'complete',
+    ]
 
 
 def test_generate_stages_have_correct_pct():
@@ -59,6 +72,7 @@ def test_process_stages_enumeration():
     assert len(PROCESS_STAGES) == 9
     for s in PROCESS_STAGES:
         assert 'stage' in s
+        assert 'key' in s
         assert 'label' in s
         assert 'pct' in s
         assert 'mascot' in s
@@ -342,3 +356,15 @@ def test_update_cosmetic_accepts_error_key():
     progress = get_progress(task_id)
     assert progress['error'] is True
     assert progress['mascot_state'] == 'error'
+
+
+def test_update_cosmetic_accepts_stage_key():
+    """The TTS worker publishes its stage keys cosmetically (they must
+    reach the progress JSON next to mascot and mascot_state)."""
+    task_id = create_task()
+    update_progress(task_id, 3)
+    update_cosmetic(task_id, key='tts_record', mascot='Recording narration...')
+    progress = get_progress(task_id)
+    assert progress['key'] == 'tts_record'
+    assert progress['mascot'] == 'Recording narration...'
+    assert progress['stage'] == 3

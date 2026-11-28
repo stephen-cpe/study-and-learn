@@ -10,15 +10,16 @@
  * and no tuning constants of its own. Behaviour follows
  * docs/MASCOTS.md sections 3, 5 and 6.
  *
- * Idle chatter and click-to-talk lines are fetched from the backend
- * endpoint ``GET /mascot/line?context=<event>`` which calls the LLM
- * with the learner's memories + current study context.  On any fetch
- * error, the mascot falls back to a short static array so it always
- * has something to say.
+ * Speech lines are fetched from ``GET /mascot/line?context=<event>``
+ * using the event keys of docs/MASCOTS.md section 7. Scripted-only
+ * pages (logged out and error pages) never request a line: they speak
+ * from the pools rendered in the config, which are also the fallback
+ * when a fetch fails (docs/MASCOTS.md sections 2 and 8).
  *
- * Speech bubble is styled as a 4:3 CRT monitor (see retro.css). Text is
- * rendered with a fast per-character "typewriter" effect using the
- * PressStart2P pixel font, with a blinking underscore caret at the end.
+ * Each mascot has its own bubble skin (docs/MASCOTS.md section 4) on
+ * the shared box in retro.css: Raster's CRT typewrites with a blinking
+ * caret, Pip's LCD shows the line at once and blinks twice, Trace's
+ * printout prints line by line like feeding paper.
  */
 (function () {
   'use strict';
@@ -50,22 +51,12 @@
   // CRT typewriter settings (kept in one place so progress.js can match).
   var TYPEWRITER_CHAR_DELAY_MS = 25;   // "really quickly" feel
 
-  // Static fallback lines — used when the /mascot/line endpoint fails.
-  // These are generic enough to work without server context.
-  var FALLBACK_MESSAGES = [
-    'Ready to learn?',
-    'Take a break!',
-    'I see you studying...',
-    'Upload & go!',
-    'You got this!',
-    'Need a hint? Click me.',
-    'Knowledge: 0% (jk)',
-    'I tell bad AI jokes.',
-    'You are smarter!',
-    '418: not a teapot.',
-    'Big brain. Ready.',
-    'Knowledge = power!'
-  ];
+  // Reveal timings for the other bubble skins (docs/MASCOTS.md section 4).
+  var LCD_BLINK_MS = 360;    // two quick off-on screen blinks
+  var PRINT_LINE_MS = 160;   // per-line paper feed on the printout
+
+  // The bubble's hard text limit (docs/MASCOTS.md section 4).
+  var MAX_LINE_LENGTH = 70;
 
   var _engine = null;
   var _mascotCfg = null;
@@ -119,35 +110,59 @@
     _storageSet(key, String(value));
   }
 
-  // Determine the page context for /mascot/line based on the current URL.
-  function _detectContext() {
-    var path = window.location.pathname;
-    if (path === '/' || path === '/index') return 'idle';
-    if (path.indexOf('/dashboard') !== -1) return 'dashboard';
-    if (path.indexOf('/lessons') !== -1) return 'lessons';
-    if (path.indexOf('/results') !== -1) return 'results';
-    return 'idle';
+  // Cap a line to the bubble's hard limit on a word boundary.
+  function capLine(text) {
+    text = String(text || '').replace(/^\s+|\s+$/g, '');
+    if (text.length <= MAX_LINE_LENGTH) return text;
+    var head = text.slice(0, MAX_LINE_LENGTH);
+    var cut = head.lastIndexOf(' ');
+    return cut > 0 ? head.slice(0, cut) : head;
   }
 
-  // Fetch a personalized line from the server.  Returns a Promise that
-  // resolves to a string — never rejects (falls back to a static line).
-  function _fetchMascotLine(context) {
-    return fetch('/mascot/line?context=' + encodeURIComponent(context),
+  // Functional messages (docs/MASCOTS.md sections 1-2): the app's
+  // message always gets through, flavoured per mascot from the config —
+  // Pip wears its feelings on errors, the others show it as written.
+  function functionalText(text, isError, voices) {
+    var prefix = (isError && voices && voices.error_prefix) || '';
+    return capLine(prefix + String(text || ''));
+  }
+
+  // Pick a scripted line client-side (no request), avoiding the one
+  // said last. An empty pool means the mascot is silent for that event.
+  var _lastLocalLine = '';
+  function localLine(voices, event) {
+    if (!voices) return '';
+    var pool = voices.events[event] || voices.events[voices.default_event] || [];
+    var candidates = [];
+    for (var i = 0; i < pool.length; i++) {
+      if (pool[i] !== _lastLocalLine) candidates.push(pool[i]);
+    }
+    if (candidates.length === 0) candidates = pool;
+    if (candidates.length === 0) return '';
+    var line = candidates[Math.floor(Math.random() * candidates.length)];
+    _lastLocalLine = line;
+    return line;
+  }
+
+  // Fetch one line for an event key. Returns a Promise that resolves to
+  // a string — empty when the mascot is deliberately silent (e.g. Trace's
+  // greeting). Scripted-only pages (logged out, error pages) never ask
+  // /mascot/line; every failure path speaks from the config pools.
+  function _fetchMascotLine(cfg, event) {
+    if (cfg.scripted_only) {
+      return Promise.resolve(localLine(cfg.voices, event));
+    }
+    return fetch('/mascot/line?context=' + encodeURIComponent(event),
                   { headers: { 'Accept': 'application/json' } })
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       })
       .then(function (data) {
-        var text = (data && data.text) || '';
-        if (!text) throw new Error('Empty response');
-        return text;
+        return (data && data.text) || '';
       })
       .catch(function () {
-        // Fallback: pick a random static line
-        return FALLBACK_MESSAGES[
-          Math.floor(Math.random() * FALLBACK_MESSAGES.length)
-        ];
+        return localLine(cfg.voices, event);
       });
   }
 
@@ -539,7 +554,7 @@
       if (state.kind === 'oneshot' && state.prio === PRIO_CLICK) return;
       var draw = drawClickBag();
       if (draw === 'talk' && !window._progressActive) {
-        sayLine(null);
+        sayLine('click');
         return;
       }
       // Click-talk is suppressed during a long job, but clicks still get
@@ -570,7 +585,7 @@
         state.sleep = 'awake';
         _wakeAt = Date.now();
         requestOneShot(WAKE_UP, PRIO_EVENT, function () {
-          sayLine(null);   // the wake-up line
+          sayLine('wake_up');   // the wake-up line
         });
       }
     }
@@ -632,7 +647,7 @@
         scheduleChatter(freshGap());
         return;
       }
-      if (!sayLine(null)) scheduleChatter(freshGap());
+      if (!sayLine('chatter')) scheduleChatter(freshGap());
     }
 
     // Any line of any kind resets the chatter clock.
@@ -647,7 +662,7 @@
       if (!_storageGet(GREETED_KEY)) {
         _storageSet(GREETED_KEY, '1');
         requestOneShot(HELLO, PRIO_EVENT, function () {
-          if (beh.greeting_line) sayLine(null);
+          if (beh.greeting_line) sayLine('session_hello');
         });
       } else {
         // Later pages in the session: one quick glance, silent.
@@ -683,7 +698,9 @@
     };
   }
 
-  // ── CRT bubble + typewriter ────────────────────────────────────────
+  // ── Bubble skins: per-mascot text reveal (MASCOTS.md section 4) ─────
+  // Each reveal resolves its promise when the text is fully shown, so
+  // the caller's hide timer starts from a readable bubble.
 
   function typewriteInto(el, text) {
     if (!el) return Promise.resolve();
@@ -717,6 +734,96 @@
       }
       step();
     });
+  }
+
+  // Pip's LCD: the whole line appears at once, then the screen blinks
+  // off and on twice, quickly. The text is fully shown immediately; the
+  // promise resolves once the blink has played.
+  function blinkLcdInto(el, text) {
+    if (!el) return Promise.resolve();
+    el.textContent = text || '';
+    if (text) el.setAttribute('data-bubble-text', text);
+    if (!text || _prefersReducedMotion()) return Promise.resolve();
+    return new Promise(function (resolve) {
+      var bubble = document.getElementById('speech-bubble');
+      if (!bubble) {
+        resolve();
+        return;
+      }
+      bubble.classList.add('bubble-blink');
+      setTimeout(function () {
+        bubble.classList.remove('bubble-blink');
+        resolve();
+      }, LCD_BLINK_MS);
+    });
+  }
+
+  // Split wrapped text into visual lines by measuring word boxes, then
+  // rebuild as one block per line so each can print separately.
+  function visualLines(el, text) {
+    var words = text.split(' ');
+    var probes = [];
+    var i;
+    for (i = 0; i < words.length; i++) {
+      var probe = document.createElement('span');
+      probe.className = 'bubble-word';
+      probe.textContent = words[i] + (i < words.length - 1 ? ' ' : '');
+      el.appendChild(probe);
+      probes.push(probe);
+    }
+    var groups = [];
+    var lastTop = null;
+    for (i = 0; i < probes.length; i++) {
+      var top = probes[i].offsetTop;
+      if (top !== lastTop) {
+        groups.push([]);
+        lastTop = top;
+      }
+      groups[groups.length - 1].push(probes[i].textContent);
+    }
+    el.textContent = '';
+    var lines = [];
+    for (i = 0; i < groups.length; i++) {
+      var line = document.createElement('span');
+      line.className = 'bubble-print-line';
+      line.textContent = groups[i].join('');
+      el.appendChild(line);
+      lines.push(line);
+    }
+    return lines;
+  }
+
+  // Trace's printout: lines appear one at a time, like paper feeding
+  // from a printer — each slides up a few pixels as it is printed.
+  function printInto(el, text) {
+    if (!el) return Promise.resolve();
+    el.textContent = '';
+    if (!text) return Promise.resolve();
+    el.setAttribute('data-bubble-text', text);
+    if (_prefersReducedMotion()) {
+      el.textContent = text;
+      return Promise.resolve();
+    }
+    var lines = visualLines(el, text);
+    return new Promise(function (resolve) {
+      var i = 0;
+      function next() {
+        if (i >= lines.length) {
+          resolve();
+          return;
+        }
+        lines[i++].className = 'bubble-print-line is-printing';
+        setTimeout(next, PRINT_LINE_MS);
+      }
+      next();
+    });
+  }
+
+  // Dispatch on the skin from the config; no mascot ids here.
+  function revealInto(el, text, skin) {
+    if (skin === 'lcd') return blinkLcdInto(el, text);
+    if (skin === 'printout') return printInto(el, text);
+    return typewriteInto(el, text);
   }
 
   function getBubbleEls() {
@@ -787,17 +894,24 @@
     if (!el || !cfg) return;
 
     var _typewriterToken = 0;
-    var _pageContext = _detectContext();
     var bubbleText = document.getElementById('bubble-text');
 
-    function talkLine(customMsg) {
-      if (window._progressActive) return false;
+    // The speak path for one line. ``msg`` is an app message shown
+    // directly (functional, from e.g. upload.js); without it a line is
+    // resolved for the event key in opts.event (docs/MASCOTS.md §7).
+    function talkLine(msg, opts) {
+      opts = opts || {};
+      var functional = !!opts.functional;
+      // Functional messages always get through — an app error must not
+      // disappear behind a running job (docs/MASCOTS.md section 1).
+      if (!functional && window._progressActive) return false;
       var els = getBubbleEls();
       if (!els.bubble || !els.text) return false;
       var token = ++_typewriterToken;
       els.bubble.classList.add('active');
-      // Talking animation (docs/MASCOTS.md section 6): "speaking", or
-      // "writing" for a mascot without it — configured server-side.
+      // Talking animation via the behaviour engine's existing hook
+      // (docs/MASCOTS.md sections 6 and 9): "speaking", or "writing" for
+      // a mascot without it — configured server-side as talk_anim.
       _engine.startTalking();
       _engine.noteLineShown();
 
@@ -811,21 +925,39 @@
         }, 4000);
       }
 
+      function show(text) {
+        if (token !== _typewriterToken) return;
+        revealInto(els.text, text, cfg.bubble_skin).then(hideAfterLine);
+      }
+
       // A custom message (e.g. from upload.js) is shown directly — no
-      // fetch needed.
-      if (customMsg) {
-        typewriteInto(els.text, customMsg).then(hideAfterLine);
+      // fetch needed. Functional ones are flavoured and capped.
+      if (msg) {
+        show(functional
+          ? functionalText(msg, opts.error, cfg.voices)
+          : capLine(msg));
         return true;
       }
-      _fetchMascotLine(_pageContext).then(function (line) {
-        if (token !== _typewriterToken) return;  // a newer call superseded us
-        typewriteInto(els.text, line).then(hideAfterLine);
-      });
+      _fetchMascotLine(cfg, opts.event || cfg.voices.default_event)
+        .then(function (line) {
+          if (token !== _typewriterToken) return;  // a newer call superseded us
+          if (!line) {
+            // Deliberately silent (e.g. Trace's session greeting).
+            els.bubble.classList.remove('active');
+            _engine.stopTalking();
+            return;
+          }
+          show(line);
+        });
       return true;
     }
 
     var player = createSpritePlayer(el, cfg);
-    _engine = createBehaviourEngine(cfg, player, el, talkLine);
+    // The behaviour engine asks for lines by event key (click, chatter,
+    // wake_up, session_hello); talkLine fetches or picks them.
+    _engine = createBehaviourEngine(cfg, player, el, function (event) {
+      return talkLine(null, { event: event });
+    });
     _mascotCfg = cfg;
 
     // Keep the floor at the measured footer height, at load and on
@@ -852,9 +984,18 @@
     player.preload(eager);
 
     window._mascotTalk = talkLine;
-    // Expose the typewriter so progress.js can reuse it.
-    window._bubbleTypewrite = function (text) {
-      return typewriteInto(bubbleText, text);
+    // Expose the reveal so progress.js can reuse it. opts.stageKey swaps
+    // in the mascot's own stage note (Pip/Trace) or keeps the server's
+    // text (Raster); opts.functional flavours app messages.
+    window._bubbleTypewrite = function (text, opts) {
+      opts = opts || {};
+      var voices = cfg.voices || {};
+      if (opts.functional) {
+        text = functionalText(text, opts.error, voices);
+      } else if (opts.stageKey && voices.stages && voices.stages[opts.stageKey]) {
+        text = voices.stages[opts.stageKey];
+      }
+      return revealInto(bubbleText, text, cfg.bubble_skin);
     };
     window._BUBBLE_TYPEWRITER_CHAR_DELAY_MS = TYPEWRITER_CHAR_DELAY_MS;
 

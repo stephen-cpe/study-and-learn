@@ -1,9 +1,14 @@
 """
-Mascot line generator — calls the LLM (via the existing ``ai_client``)
-to produce a short, personalized, in-character line for the speech bubble.
+Mascot line generator — one short line for the speech bubble.
 
-Falls back to a static array on any error (LLM down, timeout, AI_MOCK
-mode) so the robot always has something to say.
+Only Raster talks through the LLM (via the existing ``ai_client``); his
+reply is parsed as ``{"line": "<text>"}`` so JSON-mode output can never
+leak into the bubble. Pip and Trace speak from the scripted pools in
+:mod:`src.services.mascot_voices` and never call the LLM, so their facts
+are always accurate (docs/MASCOTS.md sections 2 and 8).
+
+On any failure — LLM down, timeout, unparseable JSON, AI_MOCK mode —
+Raster falls back to his scripted pool for the event.
 """
 from __future__ import annotations
 
@@ -11,63 +16,36 @@ import logging
 from datetime import datetime, timezone
 
 from src.services.ai_client import call_ollama
+from src.services.llm_json import extract_json
 from src.services.mascot_memory import get_memories
 from src.services.mascot_persona import SYSTEM_PROMPT, build_context_block
+from src.services.mascot_registry import DEFAULT_MASCOT, MASCOT_IDS
+from src.services.mascot_voices import (
+    DEFAULT_EVENT,
+    EVENT_KEYS,
+    MAX_LINE_LENGTH,
+    USES_LLM,
+    cap_line,
+    pick_line,
+)
 
 logger = logging.getLogger(__name__)
 
-MAX_LINE_LENGTH = 70
+__all__ = ['generate_line', 'MAX_LINE_LENGTH']
 
-# Static fallback lines per event — used when the LLM is unavailable.
-# These are generic enough to work without context.
-FALLBACK_LINES = {
-    'idle': [
-        'Ready to learn?',
-        'Take a break!',
-        'I see you studying...',
-        'You got this!',
-        'Knowledge = power!',
-    ],
-    'dashboard': [
-        'Welcome back! Pick up where you left off.',
-        'Your dashboard looks good!',
-        'Ready for another round?',
-    ],
-    'lessons': [
-        'Nice work getting this far!',
-        'Keep going — you are almost there.',
-        'Every module counts!',
-    ],
-    'lesson_complete': [
-        'Lesson complete! Big brain move.',
-        'You crushed that module!',
-        'Another one down. Nice!',
-    ],
-    'error': [
-        'Something went wrong. Try again?',
-        'Oops — glitch in the matrix.',
-        'Minor hiccup. Retry when ready.',
-    ],
-    'progress': [
-        'Working on it...',
-        'Crunching the numbers...',
-        'Almost there!',
-    ],
-}
-
-# In-memory cache: (user_id, event) → (line, timestamp)
-# Prevents an LLM call on every 15s idle tick when context hasn't changed.
-_line_cache: dict[tuple[str, str], tuple[str, float]] = {}
+# In-memory cache: (user_id, mascot_id, event) → (line, timestamp).
+# The mascot dimension means a mascot switch never serves the previous
+# mascot's line. Prevents an LLM call on every idle tick.
+_line_cache: dict[tuple[str, str, str], tuple[str, float]] = {}
 _CACHE_TTL_S = 30.0
 
-# Last line returned to each user, regardless of event, so idle/lessons cannot
-# repeat the same sentence back-to-back.
-_last_line: dict[str, str] = {}
+# Last line said to each user by each mascot, regardless of event, so
+# click cannot repeat the line chatter just used.
+_last_line: dict[tuple[str, str], str] = {}
 
 
-def _is_cached(user_id: str, event: str) -> str | None:
+def _is_cached(key: tuple[str, str, str]) -> str | None:
     """Return a cached line if fresh (< 30s), else None."""
-    key = (user_id, event)
     entry = _line_cache.get(key)
     if entry is None:
         return None
@@ -79,61 +57,42 @@ def _is_cached(user_id: str, event: str) -> str | None:
     return None
 
 
-def _set_cache(user_id: str, event: str, line: str) -> None:
-    _line_cache[(user_id, event)] = (line,
-                                      datetime.now(timezone.utc).timestamp())
+def _set_cache(key: tuple[str, str, str], line: str) -> None:
+    _line_cache[key] = (line, datetime.now(timezone.utc).timestamp())
 
 
-def _fallback(event: str, avoid: str | None = None) -> str:
-    """Pick a random-ish fallback line for the event, avoiding *avoid*."""
-    lines = FALLBACK_LINES.get(event, FALLBACK_LINES['idle'])
-    if len(lines) == 1:
-        return lines[0]
-    # Pick based on a simple time-based rotation, then step forward if that
-    # line is the one we just sent.
-    idx = int(datetime.now(timezone.utc).timestamp()) % len(lines)
-    if avoid is not None and lines[idx] == avoid:
-        idx = (idx + 1) % len(lines)
-    return lines[idx]
+def _parse_line(raw: str | None) -> str | None:
+    """Extract the ``line`` value from the LLM's JSON reply.
+
+    Returns None when the reply is not JSON, lacks a usable ``line``, or
+    caps to nothing — the caller then uses the scripted fallback, so raw
+    JSON can never reach the bubble.
+    """
+    data = extract_json(raw or '')
+    if isinstance(data, dict):
+        line = data.get('line')
+        if isinstance(line, str) and line.strip():
+            return cap_line(line)
+    return None
 
 
-def _avoid_repeat(user_id: str, event: str, line: str) -> str:
-    """Record and return *line*, substituting a fallback on a repeat."""
-    if _last_line.get(user_id) == line:
-        line = _fallback(event, avoid=line)
-    _last_line[user_id] = line
+def _avoid_repeat(user_id: str, mascot_id: str, event: str, line: str,
+                  **slots) -> str:
+    """Record and return *line*, stepping to a pool line on a repeat."""
+    scope = (user_id, mascot_id)
+    if _last_line.get(scope) == line:
+        alt = pick_line(mascot_id, event, avoid=line, **slots)
+        if alt:
+            line = alt
+    _last_line[scope] = line
     return line
 
 
-def generate_line(user_id: str,
-                  display_name: str,
-                  event: str = 'idle',
-                  path_title: str | None = None,
-                  progress_pct: int | None = None,
-                  page: str | None = None) -> str:
-    """Generate one short, personalized mascot line.
-
-    Args:
-        user_id: The learner's user ID (for memory retrieval + caching).
-        display_name: The learner's friendly name (nickname/full_name/username).
-        event: What triggered the speak — 'idle', 'dashboard', 'lessons',
-            'lesson_complete', 'error', 'progress'.
-        path_title: The title of the learner's current active study path.
-        progress_pct: Progress percentage on the current path.
-        page: The page the learner is on (e.g. 'dashboard', 'lessons').
-
-    Returns:
-        A string ≤ 120 chars, never empty, never raises.
-    """
-    # Check cache first — avoids an LLM call on every 15s idle tick
-    cached = _is_cached(user_id, event)
-    if cached:
-        return _avoid_repeat(user_id, event, cached)
-
-    # Retrieve memories
+def _llm_line(user_id: str, display_name: str, event: str,
+              path_title: str | None, progress_pct: int | None,
+              page: str | None, **slots) -> str:
+    """Raster's line from the LLM, or his scripted fallback for *event*."""
     memories = get_memories(user_id, limit=10)
-
-    # Build the LLM prompt
     context = build_context_block(
         memories, display_name,
         path_title=path_title,
@@ -141,26 +100,65 @@ def generate_line(user_id: str,
         event=event,
         page=page,
     )
-    prompt = f"{SYSTEM_PROMPT}\n\n{context}\n\nGenerate ONE line:"
-
-    # Call the LLM
+    prompt = f"{SYSTEM_PROMPT}\n\n{context}\n\nGenerate ONE line as JSON:"
     try:
-        raw = call_ollama(prompt)
-        line = (raw or '').strip().strip('"').strip("'").strip()
-        # Enforce the character limit
-        if len(line) > MAX_LINE_LENGTH:
-            line = line[:MAX_LINE_LENGTH - 3] + '...'
-        if not line:
-            line = _fallback(event)
-        line = _avoid_repeat(user_id, event, line)
-        _set_cache(user_id, event, line)
-        logger.info("generate_line: %s/%s → %r", user_id[:8], event,
-                    line[:80])
-        return line
+        line = _parse_line(call_ollama(prompt))
+        if line:
+            return line
+        logger.warning("generate_line: no usable line in LLM reply; "
+                       "using scripted fallback")
     except Exception:
         logger.warning("generate_line: LLM call failed, using fallback",
                        exc_info=True)
-        line = _fallback(event)
-        line = _avoid_repeat(user_id, event, line)
-        _set_cache(user_id, event, line)
-        return line
+    return pick_line(DEFAULT_MASCOT, event, **slots) or ''
+
+
+def generate_line(user_id: str,
+                  display_name: str,
+                  event: str | None = None,
+                  path_title: str | None = None,
+                  progress_pct: int | None = None,
+                  page: str | None = None,
+                  mascot_id: str = DEFAULT_MASCOT) -> str:
+    """Generate one short, personalized mascot line.
+
+    Args:
+        user_id: The learner's user ID (for memory retrieval + caching).
+        display_name: The learner's friendly name (nickname/full_name/username).
+        event: An event key from docs/MASCOTS.md section 7 (for example
+            ``session_hello``, ``chatter``, ``click``, ``job_complete``).
+            Unknown keys fall back to the mascot's safe default.
+        path_title: The title of the learner's current active study path.
+        progress_pct: Progress percentage on the current path.
+        page: The page the learner is on (e.g. 'dashboard', 'lessons').
+        mascot_id: The active mascot, resolved server-side via
+            :func:`src.services.mascot_registry.active_mascot_id` — never
+            taken from a query parameter.
+
+    Returns:
+        A string of at most 70 characters, never raises. Empty only when
+        the mascot is deliberately silent for the event (Trace's greeting).
+    """
+    mid = mascot_id if mascot_id in MASCOT_IDS else DEFAULT_MASCOT
+    if event not in EVENT_KEYS:
+        event = DEFAULT_EVENT[mid]
+    slots = {'name': display_name, 'progress': progress_pct}
+
+    cache_key = (user_id, mid, event)
+    cached = _is_cached(cache_key)
+    if cached is not None:
+        return _avoid_repeat(user_id, mid, event, cached, **slots)
+
+    if USES_LLM[mid]:
+        line = _llm_line(user_id, display_name, event, path_title,
+                         progress_pct, page, **slots)
+    else:
+        line = pick_line(mid, event, **slots) or ''
+    if not line:
+        # Deliberately silent (e.g. Trace's session greeting).
+        return ''
+    line = _avoid_repeat(user_id, mid, event, line, **slots)
+    _set_cache(cache_key, line)
+    logger.info("generate_line: %s/%s/%s → %r", user_id[:8], mid, event,
+                line[:80])
+    return line

@@ -142,40 +142,50 @@ class TestMemoryStore:
 class TestLineGenerator:
     def test_returns_nonempty_string(self, app, make_user):
         uid = make_user()
-        line = generate_line(uid, 'Bobby', 'idle')
+        line = generate_line(uid, 'Bobby', 'chatter', mascot_id='raster')
         assert isinstance(line, str)
         assert len(line) > 0
 
     def test_respects_max_length(self, app, make_user):
         uid = make_user()
-        # Even with AI_MOCK (which returns a long mock), the line is
-        # truncated or falls back to a short static line.
-        line = generate_line(uid, 'Bobby', 'idle')
+        # Even with AI_MOCK (which returns a non-JSON mock), the line is
+        # a short scripted fallback.
+        line = generate_line(uid, 'Bobby', 'chatter', mascot_id='raster')
         assert len(line) <= 70
 
     def test_fallback_on_mock_mode(self, app, make_user):
-        """AI_MOCK=true makes call_ollama return a mock — the line
-        generator should still produce a usable line."""
+        """AI_MOCK=true makes call_ollama return a non-JSON mock — with
+        the JSON contract that is an LLM failure, so the line generator
+        must fall back to Raster's scripted pool for the event."""
+        import src.services.mascot_voices as mv
+
         uid = make_user()
-        line = generate_line(uid, 'Ali', 'dashboard')
+        line = generate_line(uid, 'Ali', 'job_complete', mascot_id='raster')
         assert len(line) > 0
         assert len(line) <= 70
+        assert line in mv.POOLS['raster']['job_complete']
 
     def test_consecutive_calls_do_not_repeat_line(self, app, make_user):
         """The cache may be reused, but the same line must not be sent twice."""
         uid = make_user()
-        line1 = generate_line(uid, 'Bobby', 'idle')
-        line2 = generate_line(uid, 'Bobby', 'idle')
+        line1 = generate_line(uid, 'Bobby', 'chatter', mascot_id='raster')
+        line2 = generate_line(uid, 'Bobby', 'chatter', mascot_id='raster')
         assert line1 != line2
 
     def test_no_repeat_across_events(self, app, make_user, monkeypatch):
-        """idle → lessons must not return the same sentence twice in a row."""
+        """chatter → click must not return the same sentence twice in a row.
+
+        (This test used to assert that raw LLM text passes through
+        verbatim — the pre-JSON-contract behaviour. The LLM reply is now
+        a {"line": ...} object and the no-repeat rule is what it guards.)
+        """
         import src.services.mascot_lines as ml
 
         uid = make_user()
-        monkeypatch.setattr(ml, 'call_ollama', lambda prompt: 'The same line')
-        line1 = generate_line(uid, 'Bobby', 'idle')
-        line2 = generate_line(uid, 'Bobby', 'lessons')
+        monkeypatch.setattr(ml, 'call_ollama',
+                            lambda prompt: '{"line": "The same line"}')
+        line1 = generate_line(uid, 'Bobby', 'chatter', mascot_id='raster')
+        line2 = generate_line(uid, 'Bobby', 'click', mascot_id='raster')
         assert line1 == 'The same line'
         assert line2 != line1
 
@@ -183,9 +193,16 @@ class TestLineGenerator:
         """generate_line must never raise — it always returns a string."""
         uid = make_user()
         # Pass None display_name — should still work
-        line = generate_line(uid, '', 'error')
+        line = generate_line(uid, '', 'error', mascot_id='raster')
         assert isinstance(line, str)
         assert len(line) > 0
+
+    def test_trace_greeting_is_silent(self, app, make_user):
+        """Trace's session_hello has no pool — the hello animation does
+        the talking (docs/MASCOTS.md section 2)."""
+        uid = make_user()
+        line = generate_line(uid, 'Bobby', 'session_hello', mascot_id='trace')
+        assert line == ''
 
 
 # ── Persona prompt ────────────────────────────────────────────────────────
@@ -195,6 +212,11 @@ class TestPersonaPrompt:
     def test_system_prompt_exists(self):
         assert len(SYSTEM_PROMPT) > 100
         assert '70 characters' in SYSTEM_PROMPT
+
+    def test_system_prompt_asks_for_json(self):
+        """The JSON-mode fix (docs/MASCOTS.md section 2): the prompt
+        demands {"line": "<text>"} so the parser never sees raw prose."""
+        assert '{"line"' in SYSTEM_PROMPT
 
     def test_build_context_block_with_memories(self):
         memories = [
@@ -229,28 +251,25 @@ class TestMascotLineEndpoint:
     def test_authenticated_returns_json(self, app, client, make_user):
         make_user()
         _login(client)
-        resp = client.get('/mascot/line?context=idle')
+        resp = client.get('/mascot/line?context=chatter')
         assert resp.status_code == 200
         data = resp.get_json()
         assert 'text' in data
         assert len(data['text']) > 0
         assert data['text'] != ''
 
-    def test_returns_talk_state_for_idle(self, app, client, make_user):
+    def test_response_includes_mascot_id(self, app, client, make_user):
+        """The response carries the resolved mascot id. (The old
+        ``state`` field went away with the legacy state adapter's
+        context names; nothing read it.)"""
         make_user()
         _login(client)
-        resp = client.get('/mascot/line?context=idle')
+        resp = client.get('/mascot/line?context=chatter')
         data = resp.get_json()
-        assert data['state'] == 'talk'
+        assert data['mascot'] == 'raster'
+        assert 'state' not in data
 
-    def test_returns_error_state_for_error_context(self, app, client, make_user):
-        make_user()
-        _login(client)
-        resp = client.get('/mascot/line?context=error')
-        data = resp.get_json()
-        assert data['state'] == 'error'
-
-    def test_invalid_context_defaults_to_idle(self, app, client, make_user):
+    def test_invalid_context_uses_safe_default(self, app, client, make_user):
         make_user()
         _login(client)
         resp = client.get('/mascot/line?context=garbage')
@@ -261,6 +280,6 @@ class TestMascotLineEndpoint:
     def test_never_exceeds_70_chars(self, app, client, make_user):
         make_user()
         _login(client)
-        resp = client.get('/mascot/line?context=dashboard')
+        resp = client.get('/mascot/line?context=job_complete')
         data = resp.get_json()
         assert len(data['text']) <= 70

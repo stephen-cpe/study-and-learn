@@ -187,16 +187,62 @@ def test_mascot_js_typewriter_appends_caret():
     assert 'aria-hidden' in js, 'Caret should be aria-hidden'
 
 
-def test_mascot_messages_are_short_for_crt():
-    """Idle/click fallback messages must be short so they fit the 4:3 CRT frame."""
+def test_fallback_lines_come_from_the_config():
+    """The old hard-coded FALLBACK_MESSAGES array in mascot.js is gone;
+    fallback, logged-out and error-page lines come from the pools the
+    config renders (docs/MASCOTS.md sections 2 and 5)."""
     js = _read(MASCOT_JS)
-    m = re.search(r"var FALLBACK_MESSAGES = \[(.*?)\];", js, re.S)
-    assert m, 'FALLBACK_MESSAGES array not found in mascot.js'
-    body = m.group(1)
-    items = re.findall(r"'([^']+)'", body)
-    assert items, 'no message literals found'
-    for line in items:
-        assert len(line) <= 28, f'Idle mascot line too long for CRT bubble: {line!r}'
+    assert 'FALLBACK_MESSAGES' not in js, (
+        'mascot.js must not hard-code fallback lines'
+    )
+    assert 'voices' in js, 'mascot.js must read the pools from the config'
+    assert 'localLine' in js
+    assert 'scripted_only' in js, (
+        'logged-out and error pages must speak without a request'
+    )
+
+
+def test_functional_messages_use_the_speak_path():
+    """upload.js error paths must use the functional option so an upload
+    error is never swallowed by a quiet mascot (docs/MASCOTS.md §1)."""
+    js = _read(ROOT / 'src' / 'static' / 'js' / 'upload.js')
+    calls = re.findall(r'window\._mascotTalk\(([^;]*)\);', js, re.S)
+    assert calls, 'upload.js must talk to the mascot on errors'
+    for call in calls:
+        assert 'functional: true' in call, (
+            f'every upload.js _mascotTalk call must pass '
+            f'{{functional: true}}: _mascotTalk({call.strip()})'
+        )
+    mascot_js = _read(MASCOT_JS)
+    assert 'window._mascotTalk = talkLine' in mascot_js, (
+        'window._mascotTalk must stay the single speak path'
+    )
+    assert 'functionalText' in mascot_js, (
+        'the speak path must flavour functional messages per mascot'
+    )
+
+
+def test_every_reveal_honours_reduced_motion():
+    """With prefers-reduced-motion every skin shows its text instantly
+    (docs/MASCOTS.md section 3): the definition plus the sprite player
+    and the three reveals."""
+    js = _read(MASCOT_JS)
+    assert js.count('_prefersReducedMotion(') >= 5, (
+        'the CRT, LCD and printout reveals must all honour '
+        'prefers-reduced-motion'
+    )
+
+
+def test_bubble_typewrite_uses_the_per_skin_reveal():
+    """window._bubbleTypewrite must keep working for progress.js and use
+    each mascot's own reveal, resolving when the text is fully shown."""
+    js = _read(MASCOT_JS)
+    assert 'window._bubbleTypewrite' in js
+    assert 'window._BUBBLE_TYPEWRITER_CHAR_DELAY_MS' in js, (
+        'the CRT typewriter delay global must stay for progress.js'
+    )
+    for reveal in ('typewriteInto', 'blinkLcdInto', 'printInto', 'revealInto'):
+        assert reveal in js, f'{reveal} missing from mascot.js'
 
 
 def test_progress_js_uses_bubble_typewriter_for_persistent_messages():

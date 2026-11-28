@@ -11,24 +11,27 @@ os.makedirs(_cache_dir, exist_ok=True)
 
 _cache = FileSystemCache(cache_dir=_cache_dir, threshold=500, default_timeout=900)
 
+# Each stage carries a stable "key" (docs/MASCOTS.md section 8): the
+# animation and the Pip/Trace bubble text hang off it, while Raster keeps
+# the server's own "mascot" text.
 GENERATE_STAGES = [
-    {"stage": 0, "label": "Parsing documents", "pct": 0, "mascot": "Parsing docs...", "mascot_state": "busy"},
-    {"stage": 1, "label": "Chunking & embedding", "pct": 25, "mascot": "Chunking + indexing...", "mascot_state": "busy"},
-    {"stage": 2, "label": "Retrieving context", "pct": 50, "mascot": "Scanning concepts...", "mascot_state": "busy"},
-    {"stage": 3, "label": "Generating lessons", "pct": 75, "mascot": "Building your lesson...", "mascot_state": "busy"},
-    {"stage": 4, "label": "Finalizing", "pct": 100, "mascot": "All done, {name}!", "mascot_state": "happy"},
+    {"stage": 0, "key": "parse",    "label": "Parsing documents", "pct": 0, "mascot": "Parsing docs...", "mascot_state": "busy"},
+    {"stage": 1, "key": "embed",    "label": "Chunking & embedding", "pct": 25, "mascot": "Chunking + indexing...", "mascot_state": "busy"},
+    {"stage": 2, "key": "retrieve", "label": "Retrieving context", "pct": 50, "mascot": "Scanning concepts...", "mascot_state": "busy"},
+    {"stage": 3, "key": "generate", "label": "Generating lessons", "pct": 75, "mascot": "Building your lesson...", "mascot_state": "busy"},
+    {"stage": 4, "key": "finalize", "label": "Finalizing", "pct": 100, "mascot": "All done, {name}!", "mascot_state": "happy"},
 ]
 
 PROCESS_STAGES = [
-    {"stage": 0, "label": "Uploading files",          "pct": 0,   "mascot": "Receiving files...", "mascot_state": "busy"},
-    {"stage": 1, "label": "Parsing documents",         "pct": 10,  "mascot": "Parsing docs...", "mascot_state": "busy"},
-    {"stage": 2, "label": "OCR scanning pages",        "pct": 20,  "mascot": "OCR scan...", "mascot_state": "busy"},
-    {"stage": 3, "label": "Analyzing figures",         "pct": 32,  "mascot": "Analyzing figs...", "mascot_state": "busy"},
-    {"stage": 4, "label": "Building knowledge index",  "pct": 42,  "mascot": "Building index...", "mascot_state": "busy"},
-    {"stage": 5, "label": "Reading all pages",         "pct": 55,  "mascot": "Reading through every section...", "mascot_state": "busy"},
-    {"stage": 6, "label": "Checking relevance",        "pct": 85,  "mascot": "Relevance check...", "mascot_state": "busy"},
-    {"stage": 7, "label": "Creating study path",       "pct": 93,  "mascot": "Building path...", "mascot_state": "busy"},
-    {"stage": 8, "label": "Complete",                  "pct": 100, "mascot": "All done, {name}!", "mascot_state": "happy"},
+    {"stage": 0, "key": "upload",    "label": "Uploading files",          "pct": 0,   "mascot": "Receiving files...", "mascot_state": "busy"},
+    {"stage": 1, "key": "parse",     "label": "Parsing documents",         "pct": 10,  "mascot": "Parsing docs...", "mascot_state": "busy"},
+    {"stage": 2, "key": "ocr",       "label": "OCR scanning pages",        "pct": 20,  "mascot": "OCR scan...", "mascot_state": "busy"},
+    {"stage": 3, "key": "figures",   "label": "Analyzing figures",         "pct": 32,  "mascot": "Analyzing figs...", "mascot_state": "busy"},
+    {"stage": 4, "key": "index",     "label": "Building knowledge index",  "pct": 42,  "mascot": "Building index...", "mascot_state": "busy"},
+    {"stage": 5, "key": "read_all",  "label": "Reading all pages",         "pct": 55,  "mascot": "Reading through every section...", "mascot_state": "busy"},
+    {"stage": 6, "key": "relevance", "label": "Checking relevance",        "pct": 85,  "mascot": "Relevance check...", "mascot_state": "busy"},
+    {"stage": 7, "key": "path",      "label": "Creating study path",       "pct": 93,  "mascot": "Building path...", "mascot_state": "busy"},
+    {"stage": 8, "key": "complete",  "label": "Complete",                  "pct": 100, "mascot": "All done, {name}!", "mascot_state": "happy"},
 ]
 
 STAGES = GENERATE_STAGES
@@ -93,12 +96,12 @@ def update_cosmetic(task_id, **fields):
     fields are preserved.
 
     Accepted keyword arguments: label, mascot, pct, mascot_state,
-    error. Any other keys are ignored.
+    error, key. Any other keys are ignored.
 
     A no-op when the task_id is unknown (e.g. already cleaned up by the
     request handler) or when no cosmetic fields are provided.
     """
-    cosmetic_keys = {'label', 'mascot', 'pct', 'mascot_state', 'error'}
+    cosmetic_keys = {'label', 'mascot', 'pct', 'mascot_state', 'error', 'key'}
     payload = {k: v for k, v in fields.items() if k in cosmetic_keys}
     if not payload:
         return

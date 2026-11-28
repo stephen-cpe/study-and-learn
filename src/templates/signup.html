@@ -52,3 +52,11 @@
     </div>
 </div>
 {% endblock %}
+
+{% block extra_footer %}
+{% include '_mascot.html' %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/mascot.js') }}"></script>
+{% endblock %}

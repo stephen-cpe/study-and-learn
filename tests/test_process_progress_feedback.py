@@ -119,6 +119,10 @@ def test_map_progress_publishes_full_cosmetic_fields(client, monkeypatch):
             'map progress must force the busy mascot state so the sprite '
             'keeps animating'
         )
+        assert call.get('key') == 'read_all', (
+            'the map step publishes the read_all stage key '
+            '(docs/MASCOTS.md section 8) so Pip and Trace show their note'
+        )
         assert isinstance(call.get('label'), str) and call['label'], (
             'map progress must supply a human-readable label'
         )

@@ -28,6 +28,14 @@ DISPLAY = {
     },
 }
 
+# Bubble skin per mascot (docs/MASCOTS.md section 4): the CRT is the
+# default box; the skins only change what is inside it.
+BUBBLE_SKIN = {
+    'raster': 'crt',
+    'pip': 'lcd',
+    'trace': 'printout',
+}
+
 _GLANCE_ANIMS = ['look-up', 'look-left', 'look-right', 'look-down', 'notice']
 
 # Behaviour parameters per mascot (docs/MASCOTS.md sections 5-7). Gaps and
@@ -157,18 +165,47 @@ def active_mascot_id() -> str:
     Anonymous visitors and calls outside a request always get Raster. The
     lookup is deliberately fail-safe: this runs in the context processor on
     every page, including error pages, where a database outage could
-    otherwise break the error response itself.
+    otherwise break the error response itself. A route may pin the mascot
+    for its page with ``g.mascot_force_id`` (signup is always Raster,
+    docs/MASCOTS.md section 2).
     """
-    from flask import has_request_context
+    from flask import g, has_request_context
     from flask_login import current_user
 
     try:
-        if not has_request_context() or not current_user.is_authenticated:
+        if not has_request_context():
+            return DEFAULT_MASCOT
+        forced = getattr(g, 'mascot_force_id', None)
+        if forced in MASCOT_IDS:
+            return forced
+        if not current_user.is_authenticated:
             return DEFAULT_MASCOT
         mascot_id = current_user.mascot
     except Exception:
         return DEFAULT_MASCOT
     return mascot_id if mascot_id in MASCOT_IDS else DEFAULT_MASCOT
+
+
+def scripted_lines_only() -> bool:
+    """True when this page must speak from rendered pools with no request.
+
+    Anonymous visitors cannot call /mascot/line (it requires login), and
+    error pages must work when the server itself is failing — both get
+    every line they need from the pools rendered in the page config
+    (docs/MASCOTS.md sections 2 and 7). Routes can force it with
+    ``g.mascot_scripted_only = True``.
+    """
+    from flask import g, has_request_context
+    from flask_login import current_user
+
+    if not has_request_context():
+        return True
+    if getattr(g, 'mascot_scripted_only', False):
+        return True
+    try:
+        return not current_user.is_authenticated
+    except Exception:
+        return True
 
 
 def picker_options() -> list[dict]:
@@ -189,6 +226,8 @@ def picker_options() -> list[dict]:
 def build_mascot_config(mascot_id: str | None = None,
                         asset_base: str | None = None) -> dict:
     """Build the config the sprite player reads from inline JSON."""
+    from src.services.mascot_voices import client_payload
+
     mascot = get_mascot(mascot_id or active_mascot_id())
     mid = mascot['id']
     manifest = mascot['manifest']
@@ -206,4 +245,9 @@ def build_mascot_config(mascot_id: str | None = None,
         'ground_offset': manifest['ground_offset'],
         'animations': manifest['animations'],
         'behaviour': BEHAVIOUR[mid],
+        'bubble_skin': BUBBLE_SKIN[mid],
+        'scripted_only': scripted_lines_only(),
+        # The scripted pools the browser speaks from when it cannot (or
+        # must not) ask /mascot/line (docs/MASCOTS.md sections 2, 7, 8).
+        'voices': client_payload(mid),
     }
