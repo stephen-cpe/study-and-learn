@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 from cachelib import FileSystemCache
+from PIL import Image
 
 from src import create_app, db
 from src.models import User
@@ -174,7 +175,7 @@ class TestSettingsServiceValidators:
         assert validate_full_name('') is None
 
     def test_allowed_lists_have_expected_size(self):
-        assert len(ALLOWED_AVATARS) == 9
+        assert len(ALLOWED_AVATARS) == 15
         assert TTS_SPEAKERS == ['Ava', 'Emma', 'Ryan', 'Andrew']
         assert DIFFICULTY_LEVELS == ['Easy', 'Normal', 'Hard']
 
@@ -275,7 +276,7 @@ class TestSettingsRoute:
         # The settings.js file must actually be loaded — otherwise the
         # avatar modal never opens when the user clicks their profile pic.
         assert 'js/settings.js' in body
-        # All 9 avatar cells should be rendered in the modal markup
+        # All 15 avatar cells should be rendered in the modal markup
         for av in ALLOWED_AVATARS:
             assert f'images/avatars/{av}' in body
 
@@ -497,9 +498,20 @@ class TestStaticAssetLayout:
         assert self.AVATAR_DIR.is_dir(), f'Missing {self.AVATAR_DIR}'
 
     def test_all_avatar_files_present(self):
-        for i in range(9):
+        for i in range(15):
             assert (self.AVATAR_DIR / f'avatar-{i}.png').is_file(), (
                 f'Missing avatar-{i}.png in {self.AVATAR_DIR}'
+            )
+
+    def test_all_avatars_are_square(self):
+        """Avatars must always render at a square aspect ratio. Square
+        source assets guarantee that at every render site (picker grid,
+        profile button, navbar), regardless of object-fit mode."""
+        for path in sorted(self.AVATAR_DIR.glob('avatar-*.png')):
+            with Image.open(path) as img:
+                width, height = img.size
+            assert width == height, (
+                f'{path.name} is {width}x{height}; avatars must be square'
             )
 
     def test_mascots_directory_has_per_mascot_dirs(self):

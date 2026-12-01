@@ -304,6 +304,10 @@ input:checked + .slider::before {
     border-radius: 16px;
     padding: 1.5rem;
     width: min(440px, 90vw);
+    /* The 3x5 avatar grid can exceed short viewports; scroll inside the
+       modal instead of clipping against the fixed overlay. */
+    max-height: 90vh;
+    overflow-y: auto;
     box-shadow: 0 0 24px var(--az-glow), 0 12px 40px rgba(0, 0, 0, 0.6);
 }
 
